@@ -9,6 +9,7 @@ import { createExecutor } from '../runner/execute.mjs';
 import { createPinStore } from '../runner/pins.mjs';
 import { Scheduler } from '../runner/scheduler.mjs';
 import { createJobService } from '../runner/service.mjs';
+import { createSpend } from '../runner/spend.mjs';
 import { JobStore } from '../runner/store.mjs';
 import { createApp } from './app.mjs';
 
@@ -64,11 +65,13 @@ export async function serve(config = loadConfig(), { listen = true } = {}) {
       limits: config.limits,
       maxQueued: config.maxQueued,
     });
-    const service = createJobService({ config, registry, store, pins, executor, scheduler });
+    const spend = createSpend({ stateDir: config.stateDir, requireBudget: config.spendRequireBudget });
+    await spend.open();
+    const service = createJobService({ config, registry, store, pins, executor, scheduler, spend });
 
     service.recover(queued);
 
-    Object.assign(deps, { registry, pins, executor, scheduler, service });
+    Object.assign(deps, { registry, pins, executor, scheduler, service, spend });
     state = { ready: true, reasons: [] };
   } catch (err) {
     // A half-built service must not keep the single-writer lock or a listening socket alive.

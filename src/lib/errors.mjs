@@ -14,6 +14,7 @@ export const JOB_ERROR_TYPES = Object.freeze({
   'rate-limited': true,
   network: true,
   'invalid-output': false,
+  'budget-exceeded': false,
   internal: false,
 });
 
@@ -29,6 +30,7 @@ const TITLES = {
   'rate-limited': 'The provider rate-limited the request',
   network: 'A network request failed',
   'invalid-output': 'The tool returned a result that does not match its output schema',
+  'budget-exceeded': 'A spending budget would be passed, so the paid call was not made',
   internal: 'Internal error',
 };
 

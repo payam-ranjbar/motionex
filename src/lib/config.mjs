@@ -16,7 +16,7 @@ const list = (v, sep = ',') =>
     .map((s) => s.trim())
     .filter(Boolean);
 
-export const DEFAULT_LIMITS = 'light=8,audio=4,voice=2,music=2,capture=1,encode=2,elevenlabs=1';
+export const DEFAULT_LIMITS = 'light=8,audio=4,voice=2,music=2,capture=1,encode=2,elevenlabs=1,video-gen=4';
 
 function parseLimits(s) {
   const out = {};
@@ -68,6 +68,10 @@ export function loadConfig(env = process.env) {
       path.join(APP_ROOT, 'presets'),
       ...list(env.MX_PRESETS_DIRS, path.delimiter).map((d) => path.resolve(d)),
     ],
+    pricesDirs: [
+      path.join(APP_ROOT, 'prices'),
+      ...list(env.MX_PRICES_DIRS, path.delimiter).map((d) => path.resolve(d)),
+    ],
     voicesDirs: (env.MX_VOICES_DIRS ? list(env.MX_VOICES_DIRS, path.delimiter) : [path.join(APP_ROOT, 'voices')]).map(
       (d) => path.resolve(d),
     ),
@@ -100,7 +104,12 @@ export function loadConfig(env = process.env) {
     elevenlabsUrl: env.MX_ELEVENLABS_URL || 'https://api.elevenlabs.io',
     elevenlabsDailyCharLimit: int(env.MX_ELEVENLABS_DAILY_CHAR_LIMIT, 0),
     freesoundUrl: env.MX_FREESOUND_URL || 'https://freesound.org',
+    minimaxUrl: env.MX_MINIMAX_URL || 'https://api.minimax.io',
+    klingUrl: env.MX_KLING_URL || 'https://api-singapore.klingai.com',
+    arkUrl: env.MX_ARK_URL || 'https://ark.ap-southeast.bytepluses.com/api/v3',
+    openrouterUrl: env.MX_OPENROUTER_URL || 'https://openrouter.ai/api/v1',
     musicMaxSeconds: int(env.MX_MUSIC_MAX_SECONDS, 1800),
+    spendRequireBudget: bool(env.MX_SPEND_REQUIRE_BUDGET, true),
     allowOverride: bool(env.MX_ALLOW_OVERRIDE),
     libDirs: {
       motion: path.join(APP_ROOT, 'lib', 'browser', 'motion'),

@@ -1,0 +1,246 @@
+{
+  "name": "video.generate",
+  "version": "1.0.0",
+  "title": "Generate a video clip with a model (any provider)",
+  "summary": "Make one short clip from a prompt, optionally starting from an image (and ending on one), with the same fields and result whichever provider makes it: a vendor API, an aggregator or your own ComfyUI server. Paid calls are reserved against the workspace's budgets first.",
+  "description": "Submit {\"tool\": \"video.generate\", \"input\": {\"provider\": \"kling\", \"prompt\": \"...\", \"seconds\": 5}} and the service runs the provider's own tool (GET /v1/contracts/video.generate lists them and whether each can run here). One job makes one clip, <name>.mp4. Generation is slow (one to several minutes) and paid: before the provider is called, the expected price is reserved against the workspace's spending budgets (GET /v1/spend/budgets); a call no budget has room for fails with budget-exceeded and costs nothing. The result's `cost` says what the call cost and whether that amount is the provider's own figure or an estimate from prices/<provider>.json. A task that was paid for but not fetched (a restart, a canceled job, a failed download) is fetched again without a new charge by submitting the same input with `task_id`. Identical requests reuse the earlier clip by default; submit with cache \"off\" for a new take. The camera: providers with a camera field use it, the others write the moves into the prompt; the result's `camera_applied` says which.",
+  "outputs": "<name>.mp4 (the clip as the provider made it). A provider may add files.",
+  "input_schema": {
+    "type": "object",
+    "required": ["provider", "prompt"],
+    "properties": {
+      "provider": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$",
+        "description": "Who makes the clip: minimax (MiniMax H3), kling, seedance (BytePlus ModelArk), openrouter (many models, one key), comfyui (your ComfyUI server), or a provider an extension adds. GET /v1/contracts/video.generate lists them and whether each can run here."
+      },
+      "prompt": {
+        "type": "string",
+        "maxLength": 4000,
+        "description": "What happens in the shot: subject, action, setting, light. May be empty when an image leads (image-to-video)."
+      },
+      "style": {
+        "type": "string",
+        "maxLength": 1000,
+        "description": "The look, kept apart from the prompt so every shot of a project can share it (for example a project's art direction). Added to the prompt as \"Style: ...\"."
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 2000,
+        "description": "What to keep out of the shot. Providers that have no such field add a warning and ignore it."
+      },
+      "image": {
+        "type": "string",
+        "x-mx-ref": true,
+        "description": "The first frame (image-to-video): a workspace PNG or JPEG, or a job:/pin: ref, for example a graded still or the last frame of the previous shot."
+      },
+      "end_image": {
+        "type": "string",
+        "x-mx-ref": true,
+        "description": "The last frame, for providers that can end on one (first-and-last-frame). Needs `image`."
+      },
+      "seconds": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 60,
+        "description": "Length of the clip. Each provider accepts only some lengths (often 5 or 10, or 6 or 10); its tool says which, and the result's `seconds` is what came back."
+      },
+      "aspect": {
+        "type": "string",
+        "pattern": "^\\d{1,2}:\\d{1,2}$",
+        "description": "Shape, for example 16:9, 9:16 or 1:1. With `image`, most providers follow the image's shape instead."
+      },
+      "resolution": {
+        "type": "string",
+        "pattern": "^(\\d{3,4}p|[1-8]k)$",
+        "description": "Resolution class, for example 480p, 720p, 768p, 1080p, 2k or 4k. Each provider accepts only some, per model; its tool says which."
+      },
+      "model": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "The provider's model id. Each provider has its own default; its tool lists the ids it knows."
+      },
+      "camera": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 3,
+        "description": "Camera moves, in order: static, truck-left, truck-right, pan-left, pan-right, push-in, pull-out, pedestal-up, pedestal-down, tilt-up, tilt-down, zoom-in, zoom-out, shake, tracking.",
+        "items": {
+          "type": "string",
+          "enum": [
+            "static",
+            "truck-left",
+            "truck-right",
+            "pan-left",
+            "pan-right",
+            "push-in",
+            "pull-out",
+            "pedestal-up",
+            "pedestal-down",
+            "tilt-up",
+            "tilt-down",
+            "zoom-in",
+            "zoom-out",
+            "shake",
+            "tracking"
+          ],
+          "description": "One camera move."
+        }
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Seed, for providers that take one (a warning otherwise). The same seed and input is not a promise of the same clip with every provider."
+      },
+      "audio": {
+        "type": "boolean",
+        "description": "Ask for sound with the picture, for models that can make it (a warning otherwise)."
+      },
+      "name": {
+        "type": "string",
+        "pattern": "^[\\w.-]{1,64}$",
+        "description": "Output file name without .mp4."
+      },
+      "max_usd": {
+        "type": "number",
+        "minimum": 0,
+        "description": "The most this call may cost. The job fails before any call when the price passes it, and when the provider's price table has no rule for this call, this is the amount reserved."
+      },
+      "task_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "Fetch an earlier task of this provider instead of starting a new one: no new charge. Its id is in the earlier job's log, result or error."
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "provider",
+      "model",
+      "task_id",
+      "file",
+      "seconds",
+      "width",
+      "height",
+      "fps",
+      "has_audio",
+      "prompt",
+      "camera_applied",
+      "cost",
+      "warnings"
+    ],
+    "properties": {
+      "provider": {
+        "type": "string",
+        "description": "The provider that made the clip."
+      },
+      "model": {
+        "type": "string",
+        "description": "The model that made it."
+      },
+      "task_id": {
+        "type": "string",
+        "description": "The provider's task id (pass it as task_id to fetch the clip again without paying)."
+      },
+      "file": {
+        "type": "string",
+        "description": "The clip, <name>.mp4."
+      },
+      "seconds": {
+        "type": "number",
+        "description": "Length of the clip as measured."
+      },
+      "width": {
+        "type": "integer",
+        "description": "Width in pixels."
+      },
+      "height": {
+        "type": "integer",
+        "description": "Height in pixels."
+      },
+      "fps": {
+        "type": "number",
+        "description": "Frame rate."
+      },
+      "has_audio": {
+        "type": "boolean",
+        "description": "True when the clip has a sound track."
+      },
+      "prompt": {
+        "type": "string",
+        "description": "The text the provider received (prompt, style and, for prompt-only providers, the camera)."
+      },
+      "camera_applied": {
+        "type": "string",
+        "enum": ["none", "field", "prompt"],
+        "description": "How the camera moves were given to the provider: none (no moves asked), field (its own camera parameter) or prompt (written into the text)."
+      },
+      "cost": {
+        "type": "object",
+        "required": ["usd", "estimated", "charged"],
+        "description": "What this job cost.",
+        "properties": {
+          "usd": {
+            "type": "number",
+            "description": "US dollars (0 for a resumed task or a free/self-hosted provider)."
+          },
+          "estimated": {
+            "type": "boolean",
+            "description": "True when usd comes from the price table, not from the provider."
+          },
+          "charged": {
+            "type": "boolean",
+            "description": "False when nothing new was paid (task_id resume)."
+          },
+          "credits": {
+            "type": ["number", "null"],
+            "description": "The provider's own units, when it reports them."
+          }
+        }
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Fields the provider ignored, lengths it changed, moderation notes."
+      }
+    }
+  },
+  "examples": [
+    {
+      "title": "A 5 s shot from a prompt, with a slow push-in",
+      "input": {
+        "provider": "kling",
+        "prompt": "A lighthouse on a cliff at dusk, waves breaking below",
+        "seconds": 5,
+        "aspect": "9:16",
+        "camera": ["push-in"],
+        "max_usd": 1
+      }
+    },
+    {
+      "title": "Animate a graded still (image-to-video) with a style shared by the project",
+      "input": {
+        "provider": "minimax",
+        "prompt": "She turns towards the window",
+        "image": "projects/upstairs/stills/s04.png",
+        "style": "35mm film, soft tungsten light",
+        "seconds": 6,
+        "name": "s04"
+      }
+    },
+    {
+      "title": "Fetch a task that was paid for but not downloaded",
+      "input": {
+        "provider": "kling",
+        "prompt": "A lighthouse on a cliff at dusk, waves breaking below",
+        "task_id": "8590a1c3"
+      }
+    }
+  ]
+}

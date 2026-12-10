@@ -26,6 +26,7 @@ export const LIB = Object.freeze({ wav, audioIo, signal, ffmpeg, loudness, times
  * @param {import('./types.mjs').Config} o.config
  * @param {AbortSignal} o.signal
  * @param {(event: object) => void} o.emit   receives {type:'progress'|'log'|'pid', ...}
+ * @param {(msg: object) => Promise<object>} [o.ask]   asks the service (spend ledger); absent outside a service
  * @returns {import('./types.mjs').Ctx & {lib: typeof LIB, snapshot: (abs: string) => Promise<{sha256: string, blob: string}>}}
  */
 export function makeContext({
@@ -39,7 +40,15 @@ export function makeContext({
   config,
   signal: abortSignal,
   emit,
+  ask,
 }) {
+  /** One spend ledger operation through the service. */
+  const spendOp = async (op, body) => {
+    if (!ask) throw new errors.ToolError('internal', 'this tool runs without a spend ledger (no service to ask)');
+    const reply = await ask({ type: 'spend', op, ...body });
+    if (reply?.error) throw new errors.ToolError('internal', `spend ${op}: ${reply.error}`);
+    return reply;
+  };
   return {
     job,
     rawInput,
@@ -83,6 +92,27 @@ export function makeContext({
         if (e.code !== 'EEXIST' && e.code !== 'EPERM') throw e;
       }
       return { sha256: sha, blob: dest };
+    },
+    /**
+     * The spend ledger. Reserve before a paid call, then commit what it cost or release when nothing was charged.
+     * The job's id, project, label and tool are added by the service.
+     */
+    spend: {
+      /**
+       * @param {{provider: string, model?: string, amount_usd: number, estimated?: boolean, billing?: string,
+       *   units?: number, unit?: string, note?: string}} req
+       * @returns {Promise<string>} the reservation id
+       * @throws {ToolError} budget-exceeded when a budget would be passed (nothing is reserved then)
+       */
+      async reserve(req) {
+        const reply = await spendOp('reserve', { req });
+        if (!reply.ok) throw new errors.ToolError('budget-exceeded', reply.detail);
+        return reply.id;
+      },
+      /** @param {string} id @param {object} [actual] {amount_usd, estimated, units, unit, credits, task_id, request_id, model, note} */
+      commit: (id, actual = {}) => spendOp('commit', { id, actual }),
+      /** @param {string} id @param {string} [note] */
+      release: (id, note) => spendOp('release', { id, note }),
     },
     ffmpeg: { path: ffmpeg.ffmpegPath(), probePath: ffmpeg.ffprobePath(), run: ffmpeg.runFfmpeg },
     lib: LIB,

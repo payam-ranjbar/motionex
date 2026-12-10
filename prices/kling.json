@@ -1,0 +1,90 @@
+{
+  "currency": "usd",
+  "billing": "api",
+  "unit": "seconds",
+  "checked": "2026-11-29",
+  "source": "https://kling.ai/document-api/pricing/base/video.md",
+  "note": "USD per output second (Kling bills units of about 0.14 USD; 0.157 for 4.0). kling-4.0 HDR is an add-on not counted here. Kling reports each task's billing; when it is in USD the ledger keeps that amount instead of this estimate.",
+  "rules": [
+    {
+      "model": "kling-4.0",
+      "resolution": "720p",
+      "usd_per_unit": 0.157
+    },
+    {
+      "model": "kling-4.0",
+      "resolution": "1080p",
+      "usd_per_unit": 0.235
+    },
+    {
+      "model": "kling-4.0",
+      "resolution": "4k",
+      "usd_per_unit": 0.549
+    },
+    {
+      "model": "kling-4.0-flash",
+      "resolution": "720p",
+      "usd_per_unit": 0.094
+    },
+    {
+      "model": "kling-3.0-turbo",
+      "resolution": "720p",
+      "usd_per_unit": 0.112
+    },
+    {
+      "model": "kling-3.0-turbo",
+      "resolution": "1080p",
+      "usd_per_unit": 0.14
+    },
+    {
+      "model": "kling-v2-6",
+      "resolution": "720p",
+      "usd_per_unit": 0.042
+    },
+    {
+      "model": "kling-v2-6",
+      "resolution": "1080p",
+      "usd_per_unit": 0.07
+    },
+    {
+      "model": "kling-v2-5-turbo",
+      "resolution": "720p",
+      "usd_per_unit": 0.042
+    },
+    {
+      "model": "kling-v2-5-turbo",
+      "resolution": "1080p",
+      "usd_per_unit": 0.07
+    },
+    {
+      "model": "kling-v3",
+      "resolution": "720p",
+      "audio": false,
+      "usd_per_unit": 0.084
+    },
+    {
+      "model": "kling-v3",
+      "resolution": "1080p",
+      "audio": false,
+      "usd_per_unit": 0.112
+    },
+    {
+      "model": "kling-v3",
+      "resolution": "4k",
+      "audio": false,
+      "usd_per_unit": 0.42
+    },
+    {
+      "model": "kling-v3",
+      "resolution": "720p",
+      "audio": true,
+      "usd_per_unit": 0.126
+    },
+    {
+      "model": "kling-v3",
+      "resolution": "1080p",
+      "audio": true,
+      "usd_per_unit": 0.168
+    }
+  ]
+}

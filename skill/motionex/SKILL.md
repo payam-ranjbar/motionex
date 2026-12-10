@@ -80,6 +80,16 @@ Plan first, then make the sound, then make the picture to fit it: sound sets the
 
 Every step is replaceable. A music-only piece, a silent loop, a title card or a pure SFX job are all fine.
 
+## Generated video and spending
+- **`video.generate`** makes one clip with a video model, the same fields whichever provider makes it: `minimax`
+  (MiniMax H3), `kling`, `seedance`, `openrouter` (many models, one key) or `comfyui` (your own ComfyUI server).
+  Prompt, `style`, `camera` moves, a first and last frame, length, resolution. `references/video.md` has the fields,
+  previews before finals, continuity between shots and ComfyUI workflows.
+- **Paid calls are guarded.** Before a paid provider is called, its expected price is reserved against the
+  workspace's budgets (`GET/PUT $MX/v1/spend/budgets`); a call with no room fails with `budget-exceeded` and costs
+  nothing. Send `"project": "<id>"` on every job so spending is counted per project, and read `GET $MX/v1/spend`
+  for the report. Price a batch from `GET $MX/v1/prices` and tell the human the total before submitting it.
+
 ## Time and cost (rough)
 - **Picture**: the container has no GPU. A 22 s 1080p30 canvas page took about 2 minutes with 6 workers (≈5 s of render per second of video); a 30 s 1080×1920 page with five large images, canvas filters and particles took about 4.5 minutes with 4 workers (≈9 s per second). Simple DOM/SVG pages are faster; heavy blur, filters and WebGL slower. Iterate with stills, a 960×540 draft or a `from_s`/`to_s` section, and render the full 1080p once.
 - **Music**: a 60–90 s score takes 3–12 minutes to render. Run it while you work on picture.
@@ -102,6 +112,7 @@ Every step is replaceable. A music-only piece, a silent loop, a title card or a 
 ## References
 - `references/api.md`: endpoints, job lifecycle, refs, pins, files, errors, and curl and CLI recipes.
 - `references/tools.md`: every tool, with fields, defaults and examples (generated live).
+- `references/video.md`: generated video (`video.generate` and its providers), previews and finals, budgets and spend, ComfyUI workflows.
 - `references/picture.md`: the `__motion` contract, the optional Motion runtime and GSAP, adapters, stills review, fonts, lip sync, "juice".
 - `references/voice.md`: providers (`voice.speak`, `voice.list`), voices, speed, IPA and pronunciation, character fx, ElevenLabs direction.
 - `references/music.md`: a Strudel cheat sheet, section markers, polyphony, reading the analysis.

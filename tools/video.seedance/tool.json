@@ -1,0 +1,243 @@
+{
+  "name": "video.seedance",
+  "version": "1.0.0",
+  "title": "Video generation (Seedance)",
+  "summary": "The Seedance provider of video.generate: ByteDance Seedance 2.x clips (24 fps, with sound) from a prompt, a first frame or first and last frames, on BytePlus ModelArk. Needs the ark_api_key secret file.",
+  "description": "Uses ModelArk's task API (POST /contents/generations/tasks, poll /contents/generations/tasks/<id>, download content.video_url within 24 h; MX_ARK_URL sets the host, default https://ark.ap-southeast.bytepluses.com/api/v3; Volcengine Ark in China is https://ark.cn-beijing.volces.com/api/v3 with its own model ids). Models: dreamina-seedance-2-0-260128 (default, 4 to 15 s, up to 4k), -2-0-fast-260128 and -2-0-mini-260615 (480p/720p), dreamina-seedance-2-5-260628 (4 to 30 s), -2-5-flash-261115. Seedance bills tokens: the ledger settles at usage.completion_tokens times the listed price per million. Seedance 2.x has a minimum charge and a low concurrency limit (3 tasks for individual accounts). Camera moves and negative_prompt are written into the prompt (the API has no field for them). The expected price (prices/seedance.json) is reserved against the workspace budgets before the task is created; if the job stops after the task was created, submit the same input with task_id to download it without paying again. Identical requests reuse the earlier clip (cache \"reuse\"); submit with cache \"off\" for a new take.",
+  "kind": "node",
+  "handler": "handler.mjs",
+  "deterministic": false,
+  "cache_default": "reuse",
+  "resources": {
+    "class": "video-gen"
+  },
+  "timeout_s": 3600,
+  "requires": {
+    "binaries": ["ffmpeg", "ffprobe"],
+    "secrets": ["ark_api_key"]
+  },
+  "implements": [
+    {
+      "contract": "video.generate",
+      "provider": "seedance"
+    }
+  ],
+  "input_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["prompt"],
+    "properties": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 4000,
+        "description": "What happens in the shot: subject, action, setting, light. May be empty when an image leads (image-to-video)."
+      },
+      "style": {
+        "type": "string",
+        "maxLength": 1000,
+        "description": "The look, kept apart from the prompt so every shot of a project can share it (for example a project's art direction). Added to the prompt as \"Style: ...\"."
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 2000,
+        "description": "What to keep out of the shot. Providers that have no such field add a warning and ignore it."
+      },
+      "image": {
+        "type": "string",
+        "x-mx-ref": true,
+        "description": "The first frame (image-to-video): a workspace PNG or JPEG, or a job:/pin: ref, for example a graded still or the last frame of the previous shot."
+      },
+      "end_image": {
+        "type": "string",
+        "x-mx-ref": true,
+        "description": "The last frame, for providers that can end on one (first-and-last-frame). Needs `image`."
+      },
+      "seconds": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 60,
+        "description": "Length in whole seconds: 4 to 15 (2.0), 4 to 30 (2.5). Default 5."
+      },
+      "aspect": {
+        "type": "string",
+        "pattern": "^\\d{1,2}:\\d{1,2}$",
+        "description": "Shape, for example 16:9, 9:16 or 1:1. With `image`, most providers follow the image's shape instead."
+      },
+      "resolution": {
+        "type": "string",
+        "pattern": "^(\\d{3,4}p|[1-8]k)$",
+        "description": "Resolution: 480p, 720p (default), 1080p or 4k, per model.",
+        "default": "720p"
+      },
+      "model": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "ModelArk model id: dreamina-seedance-2-0-260128 (default), dreamina-seedance-2-0-fast-260128, dreamina-seedance-2-0-mini-260615, dreamina-seedance-2-5-260628, dreamina-seedance-2-5-flash-261115.",
+        "default": "dreamina-seedance-2-0-260128"
+      },
+      "camera": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 3,
+        "description": "Camera moves, in order: static, truck-left, truck-right, pan-left, pan-right, push-in, pull-out, pedestal-up, pedestal-down, tilt-up, tilt-down, zoom-in, zoom-out, shake, tracking.",
+        "items": {
+          "type": "string",
+          "enum": [
+            "static",
+            "truck-left",
+            "truck-right",
+            "pan-left",
+            "pan-right",
+            "push-in",
+            "pull-out",
+            "pedestal-up",
+            "pedestal-down",
+            "tilt-up",
+            "tilt-down",
+            "zoom-in",
+            "zoom-out",
+            "shake",
+            "tracking"
+          ],
+          "description": "One camera move."
+        }
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Seed. BytePlus documents it for Seedance 1.0; 2.x models may ignore it."
+      },
+      "audio": {
+        "type": "boolean",
+        "description": "Make sound with the picture (Seedance's default is true)."
+      },
+      "name": {
+        "type": "string",
+        "pattern": "^[\\w.-]{1,64}$",
+        "description": "Output file name without .mp4."
+      },
+      "max_usd": {
+        "type": "number",
+        "minimum": 0,
+        "description": "The most this call may cost. The job fails before any call when the price passes it, and when the provider's price table has no rule for this call, this is the amount reserved."
+      },
+      "task_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "Fetch an earlier task of this provider instead of starting a new one: no new charge. Its id is in the earlier job's log, result or error."
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "provider",
+      "model",
+      "task_id",
+      "file",
+      "seconds",
+      "width",
+      "height",
+      "fps",
+      "has_audio",
+      "prompt",
+      "camera_applied",
+      "cost",
+      "warnings"
+    ],
+    "properties": {
+      "provider": {
+        "type": "string",
+        "description": "The provider that made the clip."
+      },
+      "model": {
+        "type": "string",
+        "description": "The model that made it."
+      },
+      "task_id": {
+        "type": "string",
+        "description": "The provider's task id (pass it as task_id to fetch the clip again without paying)."
+      },
+      "file": {
+        "type": "string",
+        "description": "The clip, <name>.mp4."
+      },
+      "seconds": {
+        "type": "number",
+        "description": "Length of the clip as measured."
+      },
+      "width": {
+        "type": "integer",
+        "description": "Width in pixels."
+      },
+      "height": {
+        "type": "integer",
+        "description": "Height in pixels."
+      },
+      "fps": {
+        "type": "number",
+        "description": "Frame rate."
+      },
+      "has_audio": {
+        "type": "boolean",
+        "description": "True when the clip has a sound track."
+      },
+      "prompt": {
+        "type": "string",
+        "description": "The text the provider received (prompt, style and, for prompt-only providers, the camera)."
+      },
+      "camera_applied": {
+        "type": "string",
+        "enum": ["none", "field", "prompt"],
+        "description": "How the camera moves were given to the provider: none (no moves asked), field (its own camera parameter) or prompt (written into the text)."
+      },
+      "cost": {
+        "type": "object",
+        "required": ["usd", "estimated", "charged"],
+        "description": "What this job cost.",
+        "properties": {
+          "usd": {
+            "type": "number",
+            "description": "US dollars (0 for a resumed task or a free/self-hosted provider)."
+          },
+          "estimated": {
+            "type": "boolean",
+            "description": "True when usd comes from the price table, not from the provider."
+          },
+          "charged": {
+            "type": "boolean",
+            "description": "False when nothing new was paid (task_id resume)."
+          },
+          "credits": {
+            "type": ["number", "null"],
+            "description": "The provider's own units, when it reports them."
+          }
+        }
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Fields the provider ignored, lengths it changed, moderation notes."
+      }
+    }
+  },
+  "examples": [
+    {
+      "title": "A 5 s 720p shot",
+      "run": false,
+      "input": {
+        "prompt": "A paper boat drifts down a gutter after rain",
+        "seconds": 5,
+        "aspect": "16:9",
+        "camera": ["tracking"],
+        "max_usd": 1.5
+      }
+    }
+  ]
+}

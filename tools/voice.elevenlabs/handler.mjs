@@ -6,6 +6,7 @@ import path from 'node:path';
 import { decodeAudio, writeAudio } from '../../src/lib/audio-io.mjs';
 import { createClient } from '../../src/lib/elevenlabs.mjs';
 import { ToolError } from '../../src/lib/errors.mjs';
+import { estimate, loadPrices } from '../../src/lib/prices.mjs';
 import { normalizeLines, speechBounds } from '../../src/lib/speech.mjs';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -66,64 +67,95 @@ export default async function run(input, ctx) {
   if (input.speed !== undefined) voice_settings.speed = input.speed;
   const pcmRate = /^pcm_(\d+)$/.exec(input.output_format)?.[1];
 
+  // The spend ledger: reserve the whole call, then settle with the characters really billed.
+  const table = await loadPrices(ctx.config.pricesDirs ?? [], 'elevenlabs');
+  const priceOf = (chars) => estimate(table, { model: input.model }, chars)?.usd ?? 0;
+  const rid = await ctx.spend.reserve({
+    provider: 'elevenlabs',
+    model: input.model,
+    amount_usd: priceOf(total),
+    billing: table?.billing ?? 'api',
+    units: total,
+    unit: 'characters',
+    ...(table ? {} : { note: 'no price table for elevenlabs: counted at 0 USD' }),
+  });
+
   const results = [];
   const warnings = [];
   let sampleRate = 0;
   let credits = null;
-  // One line at a time: ElevenLabs caps concurrent requests per key (2 on the Free tier).
-  for (const [i, line] of lines.entries()) {
-    ctx.progress(i / lines.length, `${i + 1}/${lines.length} ${line.name}`);
-    const take = await client.synthesize(
-      {
-        voice_id: input.voice,
-        text: line.text,
-        model_id: input.model,
-        output_format: input.output_format,
-        ...(Object.keys(voice_settings).length ? { voice_settings } : {}),
-        ...(input.seed !== undefined ? { seed: input.seed } : {}),
-        ...(input.language !== undefined ? { language_code: input.language } : {}),
-      },
-      { signal: ctx.signal },
-    );
-    if (limit > 0) await addChars(usageFile, line.text.length);
+  let billed = 0;
+  const settle = (note) =>
+    ctx.spend.commit(rid, {
+      amount_usd: priceOf(billed),
+      estimated: table?.billing !== 'free',
+      units: billed,
+      ...(credits !== null ? { credits } : {}),
+      ...(note ? { note } : {}),
+    });
+  try {
+    // One line at a time: ElevenLabs caps concurrent requests per key (2 on the Free tier).
+    for (const [i, line] of lines.entries()) {
+      ctx.progress(i / lines.length, `${i + 1}/${lines.length} ${line.name}`);
+      const take = await client.synthesize(
+        {
+          voice_id: input.voice,
+          text: line.text,
+          model_id: input.model,
+          output_format: input.output_format,
+          ...(Object.keys(voice_settings).length ? { voice_settings } : {}),
+          ...(input.seed !== undefined ? { seed: input.seed } : {}),
+          ...(input.language !== undefined ? { language_code: input.language } : {}),
+        },
+        { signal: ctx.signal },
+      );
+      if (limit > 0) await addChars(usageFile, line.text.length);
+      billed += take.chars ?? line.text.length;
+      if (take.credits !== null) credits = (credits ?? 0) + take.credits;
 
-    let audio;
-    let original = null;
-    if (pcmRate) {
-      audio = pcmToAudio(take.audio, Number(pcmRate));
-    } else {
-      original = `${line.name}.mp3`;
-      await writeFile(path.join(ctx.outDir, original), take.audio);
-      audio = await decodeAudio(path.join(ctx.outDir, original), {
-        sampleRate: null,
-        channels: null,
-        signal: ctx.signal,
+      let audio;
+      let original = null;
+      if (pcmRate) {
+        audio = pcmToAudio(take.audio, Number(pcmRate));
+      } else {
+        original = `${line.name}.mp3`;
+        await writeFile(path.join(ctx.outDir, original), take.audio);
+        audio = await decodeAudio(path.join(ctx.outDir, original), {
+          sampleRate: null,
+          channels: null,
+          signal: ctx.signal,
+        });
+      }
+      const file = `${line.name}.wav`;
+      await writeAudio(path.join(ctx.outDir, file), audio, { format: 'wav', signal: ctx.signal });
+      sampleRate = audio.sampleRate;
+
+      const bounds = speechBounds(audio, { threshold_db: input.speech_end_threshold_db });
+      if (bounds.speech_s === 0) {
+        warnings.push(`line "${line.name}": no audible speech above ${input.speech_end_threshold_db} dBFS`);
+      }
+      if (input.model !== 'eleven_v3' && AUDIO_TAG.test(line.text)) {
+        warnings.push(
+          `line "${line.name}": audio tags such as [whispers] are performed by eleven_v3; ${input.model} may read them aloud`,
+        );
+      }
+      results.push({
+        name: line.name,
+        file,
+        text: line.text,
+        ...bounds,
+        original,
+        request_id: take.request_id,
+        chars: take.chars ?? line.text.length,
       });
     }
-    const file = `${line.name}.wav`;
-    await writeAudio(path.join(ctx.outDir, file), audio, { format: 'wav', signal: ctx.signal });
-    sampleRate = audio.sampleRate;
-
-    const bounds = speechBounds(audio, { threshold_db: input.speech_end_threshold_db });
-    if (bounds.speech_s === 0) {
-      warnings.push(`line "${line.name}": no audible speech above ${input.speech_end_threshold_db} dBFS`);
-    }
-    if (input.model !== 'eleven_v3' && AUDIO_TAG.test(line.text)) {
-      warnings.push(
-        `line "${line.name}": audio tags such as [whispers] are performed by eleven_v3; ${input.model} may read them aloud`,
-      );
-    }
-    if (take.credits !== null) credits = (credits ?? 0) + take.credits;
-    results.push({
-      name: line.name,
-      file,
-      text: line.text,
-      ...bounds,
-      original,
-      request_id: take.request_id,
-      chars: take.chars ?? line.text.length,
-    });
+  } catch (e) {
+    await settle(
+      `stopped after ${results.length} of ${lines.length} lines: ${String(e?.detail ?? e?.message).slice(0, 150)}`,
+    );
+    throw e;
   }
+  await settle();
 
   ctx.progress(1, 'done');
   return {

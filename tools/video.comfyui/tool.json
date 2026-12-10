@@ -1,0 +1,336 @@
+{
+  "name": "video.comfyui",
+  "version": "1.0.0",
+  "title": "Video generation (ComfyUI server)",
+  "summary": "The ComfyUI provider of video.generate: run a saved ComfyUI workflow (API format) on your ComfyUI server as an HTTP API, with the prompt, images, seed and length filled in, and get the clip back. Needs the comfyui_url secret file.",
+  "description": "The server is reached only through its HTTP API: images are uploaded with POST /upload/image, the filled-in workflow is queued with POST /prompt, the job polls GET /history/<prompt_id> (and GET /queue), and the saved video is downloaded with GET /view. Which model runs, its steps and its sampler are the workflow's; this tool only sets the inputs named in `bind` and `set`. Camera moves are written into the prompt. Secrets (files in the secrets dir, never in a workspace): comfyui_url (the server address, required), comfyui_token (sent as a Bearer token, for a proxy or gateway in front of ComfyUI, optional) and comfyui_org_api_key (passed as extra_data.api_key_comfy_org, for workflows whose API nodes call paid models through comfy.org, optional). Cost: prices/comfyui.json says how calls are billed; by default the server is self-hosted and calls are recorded at 0 USD; a workflow that calls paid API nodes needs a rule there (or max_usd). A task is the server's prompt_id; if the job stops while the server works, submit again with task_id to download the result without queueing it again.",
+  "kind": "node",
+  "handler": "handler.mjs",
+  "deterministic": false,
+  "cache_default": "reuse",
+  "resources": {
+    "class": "video-gen"
+  },
+  "timeout_s": 3600,
+  "requires": {
+    "binaries": ["ffmpeg", "ffprobe"],
+    "secrets": ["comfyui_url"]
+  },
+  "implements": [
+    {
+      "contract": "video.generate",
+      "provider": "comfyui"
+    }
+  ],
+  "input_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["prompt", "workflow", "bind"],
+    "properties": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 4000,
+        "description": "What happens in the shot: subject, action, setting, light. May be empty when an image leads (image-to-video)."
+      },
+      "style": {
+        "type": "string",
+        "maxLength": 1000,
+        "description": "The look, kept apart from the prompt so every shot of a project can share it (for example a project's art direction). Added to the prompt as \"Style: ...\"."
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 2000,
+        "description": "What to keep out of the shot. Providers that have no such field add a warning and ignore it."
+      },
+      "image": {
+        "type": "string",
+        "x-mx-ref": true,
+        "description": "The first frame (image-to-video): a workspace PNG or JPEG, or a job:/pin: ref, for example a graded still or the last frame of the previous shot."
+      },
+      "end_image": {
+        "type": "string",
+        "x-mx-ref": true,
+        "description": "The last frame, for providers that can end on one (first-and-last-frame). Needs `image`."
+      },
+      "seconds": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 60,
+        "description": "Length of the clip, set at bind.seconds (or bind.frames with fps). The workflow's own length is used when it is not bound."
+      },
+      "aspect": {
+        "type": "string",
+        "pattern": "^\\d{1,2}:\\d{1,2}$",
+        "description": "Shape, for example 16:9, 9:16 or 1:1. With `image`, most providers follow the image's shape instead."
+      },
+      "resolution": {
+        "type": "string",
+        "pattern": "^(\\d{3,4}p|[1-8]k)$",
+        "description": "Resolution class, for example 480p, 720p, 768p, 1080p, 2k or 4k. Each provider accepts only some, per model; its tool says which."
+      },
+      "model": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "A name for the model the workflow runs, for the ledger and the result (default: the workflow file name). The workflow itself decides what runs."
+      },
+      "camera": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 3,
+        "description": "Camera moves, in order: static, truck-left, truck-right, pan-left, pan-right, push-in, pull-out, pedestal-up, pedestal-down, tilt-up, tilt-down, zoom-in, zoom-out, shake, tracking.",
+        "items": {
+          "type": "string",
+          "enum": [
+            "static",
+            "truck-left",
+            "truck-right",
+            "pan-left",
+            "pan-right",
+            "push-in",
+            "pull-out",
+            "pedestal-up",
+            "pedestal-down",
+            "tilt-up",
+            "tilt-down",
+            "zoom-in",
+            "zoom-out",
+            "shake",
+            "tracking"
+          ],
+          "description": "One camera move."
+        }
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Seed, for providers that take one (a warning otherwise). The same seed and input is not a promise of the same clip with every provider."
+      },
+      "audio": {
+        "type": "boolean",
+        "description": "Ask for sound with the picture, for models that can make it (a warning otherwise)."
+      },
+      "name": {
+        "type": "string",
+        "pattern": "^[\\w.-]{1,64}$",
+        "description": "Output file name without .mp4."
+      },
+      "max_usd": {
+        "type": "number",
+        "minimum": 0,
+        "description": "The most this call may cost. The job fails before any call when the price passes it, and when the provider's price table has no rule for this call, this is the amount reserved."
+      },
+      "task_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "Fetch an earlier task of this provider instead of starting a new one: no new charge. Its id is in the earlier job's log, result or error."
+      },
+      "workflow": {
+        "type": "string",
+        "x-mx-ref": true,
+        "description": "The workflow to run, in ComfyUI's API format (in ComfyUI: Workflow > Export (API)), as a workspace file, for example workflows/hailuo-i2v.api.json. The editor format (with \"nodes\" and \"links\") is refused."
+      },
+      "bind": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["prompt"],
+        "description": "Where each request field goes in the workflow, as \"<node id>.inputs.<input name>\" (node ids are the keys of the API-format file). Fields that are not bound keep the workflow's own values and add a warning.",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "pattern": "^[^.\\s]+\\.(inputs\\.)?[^\\s]+$",
+            "description": "The text input that takes the prompt (with style and camera), e.g. \"6.inputs.text\"."
+          },
+          "negative_prompt": {
+            "type": "string",
+            "pattern": "^[^.\\s]+\\.(inputs\\.)?[^\\s]+$",
+            "description": "The text input for negative_prompt."
+          },
+          "image": {
+            "type": "string",
+            "pattern": "^[^.\\s]+\\.(inputs\\.)?[^\\s]+$",
+            "description": "The LoadImage input that takes the first frame, e.g. \"12.inputs.image\". The image is uploaded to the server first."
+          },
+          "end_image": {
+            "type": "string",
+            "pattern": "^[^.\\s]+\\.(inputs\\.)?[^\\s]+$",
+            "description": "The LoadImage input for the last frame."
+          },
+          "seed": {
+            "type": "string",
+            "pattern": "^[^.\\s]+\\.(inputs\\.)?[^\\s]+$",
+            "description": "The seed (or noise_seed) input."
+          },
+          "seconds": {
+            "type": "string",
+            "pattern": "^[^.\\s]+\\.(inputs\\.)?[^\\s]+$",
+            "description": "An input that takes the length in seconds."
+          },
+          "frames": {
+            "type": "string",
+            "pattern": "^[^.\\s]+\\.(inputs\\.)?[^\\s]+$",
+            "description": "An input that takes the length in frames (needs `fps`: frames = seconds x fps, +1 with frames_plus_one)."
+          },
+          "fps": {
+            "type": "string",
+            "pattern": "^[^.\\s]+\\.(inputs\\.)?[^\\s]+$",
+            "description": "An input that takes the frame rate."
+          },
+          "width": {
+            "type": "string",
+            "pattern": "^[^.\\s]+\\.(inputs\\.)?[^\\s]+$",
+            "description": "An input that takes the width (computed from aspect and resolution, a multiple of 16)."
+          },
+          "height": {
+            "type": "string",
+            "pattern": "^[^.\\s]+\\.(inputs\\.)?[^\\s]+$",
+            "description": "An input that takes the height."
+          }
+        }
+      },
+      "set": {
+        "type": "object",
+        "description": "Any other node inputs to set, as {\"<node id>.inputs.<name>\": value}, e.g. {\"3.inputs.steps\": 30}.",
+        "additionalProperties": {
+          "description": "The value (string, number or boolean).",
+          "type": ["string", "number", "boolean"]
+        }
+      },
+      "fps": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 120,
+        "description": "The workflow's frame rate, used to turn seconds into frames for bind.frames and set at bind.fps."
+      },
+      "frames_plus_one": {
+        "type": "boolean",
+        "default": false,
+        "description": "Add one frame to the count (models that want 4n+1 or 8n+1 frames, e.g. 121 for 5 s at 24 fps)."
+      },
+      "output_node": {
+        "type": "string",
+        "minLength": 1,
+        "description": "The id of the node whose saved video is the clip, when the workflow saves more than one."
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "provider",
+      "model",
+      "task_id",
+      "file",
+      "seconds",
+      "width",
+      "height",
+      "fps",
+      "has_audio",
+      "prompt",
+      "camera_applied",
+      "cost",
+      "warnings"
+    ],
+    "properties": {
+      "provider": {
+        "type": "string",
+        "description": "The provider that made the clip."
+      },
+      "model": {
+        "type": "string",
+        "description": "The model that made it."
+      },
+      "task_id": {
+        "type": "string",
+        "description": "The provider's task id (pass it as task_id to fetch the clip again without paying)."
+      },
+      "file": {
+        "type": "string",
+        "description": "The clip, <name>.mp4."
+      },
+      "seconds": {
+        "type": "number",
+        "description": "Length of the clip as measured."
+      },
+      "width": {
+        "type": "integer",
+        "description": "Width in pixels."
+      },
+      "height": {
+        "type": "integer",
+        "description": "Height in pixels."
+      },
+      "fps": {
+        "type": "number",
+        "description": "Frame rate."
+      },
+      "has_audio": {
+        "type": "boolean",
+        "description": "True when the clip has a sound track."
+      },
+      "prompt": {
+        "type": "string",
+        "description": "The text the provider received (prompt, style and, for prompt-only providers, the camera)."
+      },
+      "camera_applied": {
+        "type": "string",
+        "enum": ["none", "field", "prompt"],
+        "description": "How the camera moves were given to the provider: none (no moves asked), field (its own camera parameter) or prompt (written into the text)."
+      },
+      "cost": {
+        "type": "object",
+        "required": ["usd", "estimated", "charged"],
+        "description": "What this job cost.",
+        "properties": {
+          "usd": {
+            "type": "number",
+            "description": "US dollars (0 for a resumed task or a free/self-hosted provider)."
+          },
+          "estimated": {
+            "type": "boolean",
+            "description": "True when usd comes from the price table, not from the provider."
+          },
+          "charged": {
+            "type": "boolean",
+            "description": "False when nothing new was paid (task_id resume)."
+          },
+          "credits": {
+            "type": ["number", "null"],
+            "description": "The provider's own units, when it reports them."
+          }
+        }
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Fields the provider ignored, lengths it changed, moderation notes."
+      }
+    }
+  },
+  "examples": [
+    {
+      "title": "An image-to-video workflow exported from ComfyUI",
+      "run": false,
+      "input": {
+        "prompt": "She turns towards the window, curtains move in the wind",
+        "image": "projects/upstairs/stills/s04.png",
+        "workflow": "workflows/i2v.api.json",
+        "bind": {
+          "prompt": "6.inputs.text",
+          "image": "12.inputs.image",
+          "seed": "3.inputs.seed",
+          "frames": "40.inputs.length"
+        },
+        "fps": 24,
+        "frames_plus_one": true,
+        "seconds": 5,
+        "seed": 7
+      }
+    }
+  ]
+}

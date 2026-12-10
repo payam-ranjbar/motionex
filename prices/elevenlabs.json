@@ -1,0 +1,9 @@
+{
+  "currency": "usd",
+  "billing": "free",
+  "unit": "characters",
+  "checked": "2026-11-29",
+  "source": "https://elevenlabs.io/pricing",
+  "note": "The account on this machine is on the free plan, so calls cost no money (credits are still counted from the character-cost header). On a paid plan, put a copy of this file in a folder named by MX_PRICES_DIRS with billing \"api\" and your plan's price per character (plan price / credits; eleven_flash_v2_5 uses about half a credit per character).",
+  "rules": [{ "usd_per_unit": 0 }]
+}

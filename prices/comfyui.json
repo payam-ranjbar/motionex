@@ -1,0 +1,8 @@
+{
+  "currency": "usd",
+  "billing": "self-hosted",
+  "unit": "seconds",
+  "checked": "2026-11-29",
+  "note": "A ComfyUI server you run: calls are recorded at 0 USD (its GPU time is paid elsewhere). For a rented GPU, set usd_per_unit to your cost per second of video. A workflow whose API nodes call paid models through comfy.org needs billing \"api\" and that model's price, in a copy of this file in a folder named by MX_PRICES_DIRS.",
+  "rules": [{ "usd_per_unit": 0 }]
+}

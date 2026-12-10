@@ -1,0 +1,40 @@
+{
+  "currency": "usd",
+  "billing": "api",
+  "unit": "seconds",
+  "checked": "2026-11-29",
+  "source": "https://openrouter.ai/api/v1/videos/models",
+  "note": "Only for the reservation before a call: OpenRouter reports each job's real cost (usage.cost), which is what the ledger keeps. Models not listed here need max_usd; GET https://openrouter.ai/api/v1/videos/models lists every model's pricing.",
+  "rules": [
+    {
+      "model": "minimax/hailuo-3",
+      "usd_per_unit": 0.13
+    },
+    {
+      "model": "minimax/hailuo-3-max",
+      "usd_per_unit": 0.08
+    },
+    {
+      "model": "minimax/hailuo-3-max",
+      "resolution": "480p",
+      "usd_per_unit": 0.05
+    },
+    {
+      "model": "bytedance/seedance-2.0",
+      "usd_per_unit": 0.1512
+    },
+    {
+      "model": "bytedance/seedance-2.0",
+      "resolution": "1080p",
+      "usd_per_unit": 0.3742
+    },
+    {
+      "model": "bytedance/seedance-2.0-fast",
+      "usd_per_unit": 0.121
+    },
+    {
+      "model": "bytedance/seedance-2.0-mini",
+      "usd_per_unit": 0.0756
+    }
+  ]
+}

@@ -19,6 +19,8 @@ export function register(router, deps) {
       jobs: '/v1/jobs',
       files: '/v1/files',
       pins: '/v1/pins',
+      spend: '/v1/spend',
+      prices: '/v1/prices',
       capabilities: '/v1/capabilities',
       skill: '/v1/skill',
       listen: '/listen',

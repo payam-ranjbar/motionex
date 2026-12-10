@@ -6,6 +6,13 @@ services:
     secrets:
       - elevenlabs_api_key          # enables voice.elevenlabs and voice.elevenlabs-voices
       - freesound_api_key           # enables sfx.freesound-search and sfx.freesound
+      # Video generation (video.generate): add the ones you have. Paid calls need a budget (PUT /v1/spend/budgets).
+      # - minimax_api_key           # video.minimax (MiniMax H3)
+      # - kling_api_key             # video.kling
+      # - ark_api_key               # video.seedance (BytePlus ModelArk)
+      # - openrouter_api_key        # video.openrouter
+      # - comfyui_url               # video.comfyui: the server address, e.g. https://comfy.example.net
+      # - comfyui_token             # optional: Bearer token for a proxy in front of ComfyUI
     volumes:
       - ./fonts:/fonts:ro            # extra fonts (e.g. Google Fonts .ttf files) for offline renders
       - ./voices-extra:/voices:ro    # extra Piper voices (<name>.onnx + <name>.onnx.json)
@@ -14,3 +21,15 @@ secrets:
     file: ./secrets/elevenlabs_api_key
   freesound_api_key:
     file: ./secrets/freesound_api_key
+  # minimax_api_key:
+  #   file: ./secrets/minimax_api_key
+  # kling_api_key:
+  #   file: ./secrets/kling_api_key
+  # ark_api_key:
+  #   file: ./secrets/ark_api_key
+  # openrouter_api_key:
+  #   file: ./secrets/openrouter_api_key
+  # comfyui_url:
+  #   file: ./secrets/comfyui_url
+  # comfyui_token:
+  #   file: ./secrets/comfyui_token

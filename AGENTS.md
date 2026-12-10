@@ -2,6 +2,7 @@
 
 motionex is ONE service (one Docker image) that gives AI agents bare tools to make motion-graphics videos:
 voice (Piper TTS, optional ElevenLabs, behind one `voice.speak` contract), picture (capture any HTML page that exposes `window.__motion` to video),
+generated video (MiniMax, Kling, Seedance, OpenRouter, a ComfyUI server, behind one `video.generate` contract; paid calls guarded by a spend ledger and budgets),
 music (Strudel songs rendered by the vendored Mucavex engine), SFX synthesis and sound libraries (Freesound, behind the
 `sfx.search`/`sfx.fetch` contracts), image grading, a mixer, loudness/analysis, and encoding.
 Agents drive it over HTTP (`/v1/jobs`, curl-friendly) or the `mx` CLI. Every tool is a folder under `tools/`.
@@ -56,7 +57,7 @@ handler ("handler.mjs", node) | command (["${MX_PYTHON}", "worker.py"], command;
 deterministic, cache_default ("auto" requires deterministic:true | "reuse" | "off"), resources {class, slots?, memory_mb?},
 timeout_s (0 = none), presets? (preset kind folder under presets/), requires? {binaries: [ffmpeg|ffprobe|chromium|python], secrets: [...]},
 implements? ([{contract, provider}], see §4a), input_schema, output_schema?, examples (>=1: {title, input, fixtures?, run?})`.
-Resource classes: `light` (slots 0), `audio`, `voice`, `music`, `capture`, `encode`, `elevenlabs`. `slots` may be
+Resource classes: `light` (slots 0), `audio`, `voice`, `music`, `capture`, `encode`, `elevenlabs`, `video-gen`. `slots` may be
 `{"from_input": "workers", "default": 4}`.
 
 ### 4a. Contracts and providers (`docs/providers.md`)
@@ -70,6 +71,10 @@ providers, e.g. `voice.speak` (piper, elevenlabs). A job may name the contract a
 - Contract input schemas: a required string `provider`, no `additionalProperties: false`, no defaults (each
   provider applies its own). Every property has a description. Names must not equal any tool name.
 - Node voice providers use `src/lib/speech.mjs` (`normalizeLines`, `speechBounds`) to match voice.piper exactly.
+- Video providers use `src/lib/videogen.mjs` (`generateClip`: prompt, price, the paid task, the measured clip) and
+  `src/lib/http.mjs` (retries that never repeat a request that creates a paid task on a 5xx or a dropped connection).
+- **Paid calls** (any tool that spends money) reserve through `ctx.spend` before calling and settle after; prices are
+  data in `prices/<provider>.json` (`src/lib/prices.mjs`). See `docs/spend.md`. Only node tools can reserve.
 - Extensions may ship contracts in `<extension dir>/contracts/` (or `MX_CONTRACTS_DIRS`).
 
 ### input_schema rules (Ajv 2020, strict schema, useDefaults, allowUnionTypes)
@@ -94,6 +99,7 @@ export default async function run(input, ctx) { ... return { result, outputs }; 
 // ctx: { job:{id,tool,tool_version}, rawInput, workspace, outDir, scratchDir, toolDir, blobDir, signal: AbortSignal, config,
 //        progress(fraction 0..1|null, message?), log(message), secret(name) -> Promise<string|null>,
 //        trackProcess(pid)  // report a child process group (e.g. a browser) so cancel can kill it
+//        spend:{reserve(req) -> id (throws budget-exceeded), commit(id, actual?), release(id, note?)}  // paid calls: docs/spend.md
 //        snapshot(absPath) -> Promise<{sha256, blob}>, ffmpeg:{path, probePath, run}, lib:{wav,audioIo,signal,ffmpeg,loudness,timespec,paths,errors} }
 // return: { result: object matching output_schema, outputs?: [{name, media_type?}] }  (outputs default: every file in outDir)
 // errors: throw new ToolError(type, detail). Any other throw -> 'tool-failed'.
@@ -155,16 +161,18 @@ Non-JSON stdout lines and stderr go to the job log. Exit 0 + result = success; o
 bin/mx.mjs                       CLI: serve | healthcheck | tools | contracts | run | job | jobs | cancel | put | get | pin | skill  [P3c]
 src/lib/*.mjs                    shared libs [O]; loudness [W0b], timespec [W0b], static/capture [P10], biquad [P4b],
                                  elevenlabs [P5b], freesound [O], speech [O], strudel-markers [P8], voices [P9], tool-docs [P3d], dsp/kit [P7a],
+                                 http, prices, videogen [O],
                                  mix/{plan,clips,render} [P6a], mix/master [P6b], mix/dynamics [P14]
 src/registry/                    manifest + contract schemas, Ajv, registry [O]
-contracts/<name>.json            provider contracts (voice.speak, voice.list, sfx.search, sfx.fetch) [O]
+contracts/<name>.json            provider contracts (voice.speak, voice.list, sfx.search, sfx.fetch, video.generate) [O]
 src/runner/                      types/context/protocol/node-host [O]; store, refs [W0b]; scheduler [P1a]; service [P1b];
-                                 execute, kill [P2a]; command [P2b]; pins [P3a]
+                                 execute, kill [P2a]; command [P2b]; pins [P3a]; spend (ledger and budgets) [O]
 src/server/                      router [W0b]; app, main [P13a]; routes/{index,health,capabilities,tools} [P13a];
                                  routes/jobs [P13b]; routes/files [P3b]; routes/pins [P3a]; routes/skill [P3d];
-                                 routes/view [P10a]; routes/listen [O]; routes/contracts [O]
+                                 routes/view [P10a]; routes/listen [O]; routes/contracts [O]; routes/spend [O]
 tools/<name>/                    one folder per tool
 presets/{encode,mix,timeline,audio-process}/   named presets (JSON, may carry "description")
+prices/<provider>.json           price tables paid tools reserve from (overridden by MX_PRICES_DIRS) [O]
 lib/browser/motion/              optional browser runtime (runtime.js, adapters.js) [P12b]; GSAP served from node_modules/gsap/dist
 lib/sfx/recipes/generic.mjs      built-in SFX recipes [P7b]
 vendor/mucavex/                  vendored Mucavex renderer (AGPL), do not edit
@@ -178,7 +186,7 @@ test/{unit,tools,contract,integration,docker,e2e,live}/   test markers; test/hel
 ## 8. Error vocabulary
 Job errors (`ToolError` type -> retryable): invalid-input (no), input-unreadable (no), tool-failed (no), timeout (yes),
 canceled (no), interrupted (yes), out-of-memory (no), provider-error (no), rate-limited (yes), network (yes),
-invalid-output (no), internal (no).
+invalid-output (no), budget-exceeded (no), internal (no).
 API problems (`problem(code)` -> status): malformed-json 400, invalid-request 422, invalid-input 422, unknown-tool 404,
 tool-unavailable 422, unknown-ref 422, file-not-found 404, path-outside-workspace 422, reserved-path 403, file-locked 409,
 idempotency-key-invalid 400, idempotency-key-reused 422, not-found 404, pinned 409, job-busy 409, payload-too-large 413,

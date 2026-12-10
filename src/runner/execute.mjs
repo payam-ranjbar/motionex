@@ -18,11 +18,12 @@ const NODE_HOST = fileURLToPath(new URL('./node-host.mjs', import.meta.url));
  *   entry: import('./types.mjs').ToolEntry,
  *   input: object, rawInput: object, outDir: string, scratchDir: string,
  *   timeoutMs?: number, signal?: AbortSignal, onEvent?: (msg: object) => void, logFile: string,
+ *   onSpend?: (msg: {op: string}) => Promise<object>,
  * }) => Promise<{result: object, outputs?: object[]}>}}
  */
 export function createExecutor({ config }) {
   return {
-    async run({ job, entry, input, rawInput, outDir, scratchDir, timeoutMs = 0, signal, onEvent, logFile }) {
+    async run({ job, entry, input, rawInput, outDir, scratchDir, timeoutMs = 0, signal, onEvent, logFile, onSpend }) {
       await mkdir(path.dirname(logFile), { recursive: true });
       const logStream = createWriteStream(logFile, { flags: 'a' });
       logStream.on('error', () => {});
@@ -70,7 +71,15 @@ export function createExecutor({ config }) {
             if (!msg) return;
             if (msg.type === 'progress' || msg.type === 'log') onEvent?.(msg);
             else if (msg.type === 'pid') track(msg.pid);
-            else if (msg.type === 'result' || msg.type === 'error') final = msg;
+            else if (msg.type === 'spend') {
+              const reply = (body) => {
+                try {
+                  if (child.connected) child.send({ type: 'spend-reply', rid: msg.rid, ...body });
+                } catch {}
+              };
+              if (!onSpend) reply({ error: 'no spend ledger in this runner' });
+              else onSpend(msg).then(reply, (e) => reply({ error: e?.detail ?? e?.message ?? 'failed' }));
+            } else if (msg.type === 'result' || msg.type === 'error') final = msg;
           });
           try {
             child.send({

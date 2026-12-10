@@ -3,6 +3,7 @@
 // Parent -> child:  {type:'run', handlerPath, input, rawInput, ctxInit:{job, workspace, outDir, scratchDir, toolDir, blobDir, config}}
 //                   {type:'cancel'}
 // Child -> parent:  {type:'progress'|'log'|'pid', ...}  then exactly one of
+//                   (also {type:'spend', rid, op, ...}, answered by the parent with {type:'spend-reply', rid, ...})
 //                   {type:'result', result, outputs?}  |  {type:'error', error:{type,title,detail,retryable}}
 // SIGTERM (or 'cancel') aborts ctx.signal; the child exits once the handler settles (or after the grace period).
 import { pathToFileURL } from 'node:url';
@@ -10,6 +11,24 @@ import { ToolError, toJobError } from '../lib/errors.mjs';
 import { makeContext } from './context.mjs';
 
 const ac = new AbortController();
+/** @type {Map<number, (reply: object) => void>} spend requests waiting for the parent's answer */
+const waiting = new Map();
+let nextRid = 1;
+
+/** Send a request to the parent and wait for its reply (spend ledger operations). */
+function ask(msg) {
+  const rid = nextRid++;
+  return new Promise((resolve, reject) => {
+    if (!process.connected) return reject(new ToolError('internal', 'no parent process to ask'));
+    waiting.set(rid, resolve);
+    process.send({ ...msg, rid }, (err) => {
+      if (err) {
+        waiting.delete(rid);
+        reject(new ToolError('internal', `cannot reach the service: ${err.message}`));
+      }
+    });
+  });
+}
 let finished = false;
 const GRACE_MS = Number(process.env.MX_KILL_GRACE_MS || 5000);
 
@@ -50,9 +69,14 @@ process.on('unhandledRejection', (e) => finish({ type: 'error', error: toJobErro
 
 process.on('message', async (msg) => {
   if (msg?.type === 'cancel') return abort();
+  if (msg?.type === 'spend-reply') {
+    const resolve = waiting.get(msg.rid);
+    waiting.delete(msg.rid);
+    return resolve?.(msg);
+  }
   if (msg?.type !== 'run') return;
   const { handlerPath, input, rawInput, ctxInit } = msg;
-  const ctx = makeContext({ ...ctxInit, rawInput, signal: ac.signal, emit: (ev) => send(ev) });
+  const ctx = makeContext({ ...ctxInit, rawInput, signal: ac.signal, emit: (ev) => send(ev), ask });
   try {
     const mod = await import(pathToFileURL(handlerPath).href);
     const run = mod.default ?? mod.run;

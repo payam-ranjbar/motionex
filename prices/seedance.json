@@ -1,0 +1,94 @@
+{
+  "currency": "usd",
+  "billing": "api",
+  "unit": "seconds",
+  "checked": "2026-11-29",
+  "source": "https://docs.byteplus.com/docs/en/modelark/model-pricing.md",
+  "note": "Seedance bills tokens: about seconds x width x height x 24 / 1024 per clip, at usd_per_mtoken (text and image input, no video input). usd_per_unit is that per second of video, for the reservation; the ledger settles at usage.completion_tokens x usd_per_mtoken. 2.x has a minimum charge per task.",
+  "rules": [
+    {
+      "model": "dreamina-seedance-2-5-260628",
+      "resolution": "480p",
+      "usd_per_unit": 0.1028,
+      "usd_per_mtoken": 10.7
+    },
+    {
+      "model": "dreamina-seedance-2-5-260628",
+      "resolution": "720p",
+      "usd_per_unit": 0.2311,
+      "usd_per_mtoken": 10.7
+    },
+    {
+      "model": "dreamina-seedance-2-5-260628",
+      "resolution": "1080p",
+      "usd_per_unit": 0.5686,
+      "usd_per_mtoken": 11.7
+    },
+    {
+      "model": "dreamina-seedance-2-5-260628",
+      "resolution": "4k",
+      "usd_per_unit": 0.9137,
+      "usd_per_mtoken": 4.7
+    },
+    {
+      "model": "dreamina-seedance-2-5-flash-261115",
+      "resolution": "480p",
+      "usd_per_unit": 0.0673,
+      "usd_per_mtoken": 7.0
+    },
+    {
+      "model": "dreamina-seedance-2-5-flash-261115",
+      "resolution": "720p",
+      "usd_per_unit": 0.1512,
+      "usd_per_mtoken": 7.0
+    },
+    {
+      "model": "dreamina-seedance-2-0-260128",
+      "resolution": "480p",
+      "usd_per_unit": 0.0673,
+      "usd_per_mtoken": 7.0
+    },
+    {
+      "model": "dreamina-seedance-2-0-260128",
+      "resolution": "720p",
+      "usd_per_unit": 0.1512,
+      "usd_per_mtoken": 7.0
+    },
+    {
+      "model": "dreamina-seedance-2-0-260128",
+      "resolution": "1080p",
+      "usd_per_unit": 0.3742,
+      "usd_per_mtoken": 7.7
+    },
+    {
+      "model": "dreamina-seedance-2-0-260128",
+      "resolution": "4k",
+      "usd_per_unit": 0.7776,
+      "usd_per_mtoken": 4.0
+    },
+    {
+      "model": "dreamina-seedance-2-0-fast-260128",
+      "resolution": "480p",
+      "usd_per_unit": 0.0538,
+      "usd_per_mtoken": 5.6
+    },
+    {
+      "model": "dreamina-seedance-2-0-fast-260128",
+      "resolution": "720p",
+      "usd_per_unit": 0.121,
+      "usd_per_mtoken": 5.6
+    },
+    {
+      "model": "dreamina-seedance-2-0-mini-260615",
+      "resolution": "480p",
+      "usd_per_unit": 0.0336,
+      "usd_per_mtoken": 3.5
+    },
+    {
+      "model": "dreamina-seedance-2-0-mini-260615",
+      "resolution": "720p",
+      "usd_per_unit": 0.0756,
+      "usd_per_mtoken": 3.5
+    }
+  ]
+}

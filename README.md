@@ -27,6 +27,8 @@ Five [pi](https://pi.dev) agents (DeepSeek V4.1 Flash) ran in parallel against o
 | Music | `music.render` (Strudel via the vendored Mucavex engine, section markers and the song's form, stems, seeded, polyphony 4096) |
 | Sound | `sfx.search` / `sfx.fetch` contracts: `freesound` (recorded effects with licences, credits and measured attacks, optional); `sfx.synth` (DSP kit + recipes); `audio.mix` (exact-length track/bus mixer, gain automation, per-cue level report; neutral by default; presets) |
 | Analysis | `audio.loudness`, `audio.levels`, `audio.speech-ratio`, `audio.stats`, `audio.silence`, `media.probe`, `media.frames` |
+| Generated video | `video.generate` contract: `minimax` (MiniMax H3), `kling`, `seedance` (BytePlus ModelArk), `openrouter` (many models, one key), `comfyui` (your own ComfyUI server, as an API); prompt, style, camera moves, first and last frames |
+| Spend | every paid call reserved against the workspace's budgets before it is made (`/v1/spend`, `/v1/spend/budgets`), recorded per project, provider and model ([`docs/spend.md`](docs/spend.md)) |
 | Timing | `timeline.layout` (optional: scenes from voice lines or in beats and bars of the music's grid, a grid report, music markers, time specs) |
 | Delivery | `media.encode` (pad to a new shape, a finishing filter; presets: master, web-720p, fit-size, telegram-video, instagram-reel, vertical-9x16), `media.mux`, `media.concat`, `media.ffmpeg` (escape hatch) |
 

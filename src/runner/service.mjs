@@ -111,8 +111,9 @@ async function walkFiles(dir) {
  * @param {{get: (name: string) => object|undefined, list: () => {name: string, target: object}[]}} opts.pins
  * @param {{run: (args: object) => Promise<{result: object, outputs?: {name: string, media_type?: string}[]}>}} opts.executor
  * @param {{enqueue: (job: object) => void, remove: (id: string) => boolean}} opts.scheduler
+ * @param {ReturnType<typeof import('./spend.mjs').createSpend>} [opts.spend] the spend ledger paid tools reserve from
  */
-export function createJobService({ config, registry, store, pins, executor, scheduler }) {
+export function createJobService({ config, registry, store, pins, executor, scheduler, spend }) {
   /** @type {Map<string, AbortController>} running jobs only */
   const controllers = new Map();
   /** @type {Map<string, Promise<void>>} running jobs -> settled when finalized */
@@ -244,6 +245,25 @@ export function createJobService({ config, registry, store, pins, executor, sche
       };
 
       const job = store.get(id) ?? initial;
+      /** A tool's spend request, stamped with this job (see src/runner/spend.mjs). */
+      const onSpend = spend
+        ? async (msg) => {
+            if (msg.op === 'reserve') {
+              const req = msg.req ?? {};
+              return spend.reserve({
+                ...req,
+                provider: req.provider ?? job.provider ?? job.tool,
+                job_id: id,
+                project: job.project,
+                label: job.label,
+                tool: job.tool,
+              });
+            }
+            if (msg.op === 'commit') return { ok: (await spend.commit(msg.id, msg.actual ?? {})) !== null };
+            if (msg.op === 'release') return { ok: await spend.release(msg.id, msg.note ?? null) };
+            return { error: `unknown spend operation ${JSON.stringify(msg.op)}` };
+          }
+        : undefined;
       let outcome;
       try {
         outcome = await executor.run({
@@ -256,10 +276,13 @@ export function createJobService({ config, registry, store, pins, executor, sche
           timeoutMs,
           signal: controller.signal,
           onEvent,
+          onSpend,
           logFile: store.logFile(id),
         });
       } finally {
         await settleProgress();
+        // Money a tool reserved and never settled may have been spent: count it, as estimated.
+        if (spend) await spend.settleJob(id).catch(() => {});
       }
 
       // ---- success ----

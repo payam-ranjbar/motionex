@@ -15,6 +15,7 @@ import { toWorkspacePath } from '../../src/lib/paths.mjs';
 import { getPointer, setPointer } from '../../src/registry/ajv.mjs';
 import { loadRegistry } from '../../src/registry/registry.mjs';
 import { commandEnv, interpolateCommand, parseProtocolLine, writeRequestFile } from '../../src/runner/protocol.mjs';
+import { createSpend } from '../../src/runner/spend.mjs';
 
 const NODE_HOST = fileURLToPath(new URL('../../src/runner/node-host.mjs', import.meta.url));
 const registries = new Map();
@@ -44,16 +45,20 @@ async function walk(dir, base = dir) {
 /**
  * @param {string} name tool name
  * @param {object} input tool input (workspace-relative paths for refs)
- * @param {{workspace: string, config?: object, timeoutMs?: number, signal?: AbortSignal, keepScratch?: boolean}} opts
+ * @param {{workspace: string, config?: object, timeoutMs?: number, signal?: AbortSignal, keepScratch?: boolean,
+ *   spend?: ReturnType<typeof createSpend>, project?: string}} opts
+ *   spend: the ledger paid tools reserve from (default: a fresh one in the workspace's state dir, budget required)
  * @returns {Promise<{result: object, outputs: {name: string, abs: string, bytes: number}[], outDir: string,
  *   events: object[], log: string, input: object}>}
  */
 export async function runTool(
   name,
   input,
-  { workspace, config, timeoutMs = 120_000, signal, keepScratch = false } = {},
+  { workspace, config, timeoutMs = 120_000, signal, keepScratch = false, spend, project = null } = {},
 ) {
   config ??= testConfig(workspace);
+  spend ??= createSpend({ stateDir: config.stateDir, requireBudget: config.spendRequireBudget });
+  await spend.open();
   const registry = await getRegistry(config);
   const entry = registry.get(name);
   if (!entry) {
@@ -94,9 +99,20 @@ export async function runTool(
     return null;
   })();
 
-  const onMessage = (msg) => {
+  const onMessage = async (msg) => {
     if (msg?.type === 'result' || msg?.type === 'error') final = msg;
-    else if (msg) events.push(msg);
+    else if (msg?.type === 'spend') {
+      // The same stamping as src/runner/service.mjs.
+      let reply;
+      if (msg.op === 'reserve') {
+        const req = msg.req ?? {};
+        reply = await spend.reserve({ ...req, provider: req.provider ?? name, job_id: id, project, tool: name });
+      } else if (msg.op === 'commit') reply = { ok: (await spend.commit(msg.id, msg.actual ?? {})) !== null };
+      else if (msg.op === 'release') reply = { ok: await spend.release(msg.id, msg.note ?? null) };
+      else reply = { error: `unknown spend operation ${msg.op}` };
+      events.push({ type: 'spend', op: msg.op, reply });
+      if (child?.connected) child.send({ type: 'spend-reply', rid: msg.rid, ...reply });
+    } else if (msg) events.push(msg);
   };
 
   let proc = child;
@@ -170,6 +186,8 @@ export async function runTool(
   clearTimeout(timer);
   signal?.removeEventListener('abort', onAbort);
   if (!keepScratch) await rm(scratchDir, { recursive: true, force: true }).catch(() => {});
+  await spend.settleJob(id);
+  await spend.flush();
 
   if (!final) {
     throw new ToolError('tool-failed', `tool ${name} exited with ${code} and no result:\n${log.slice(-4000)}`);

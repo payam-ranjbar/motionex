@@ -6,6 +6,7 @@ Every motionex tool takes a JSON object. Any file input is a ref: a workspace pa
 
 - **sfx.fetch** (contract) — Bring sounds from a library (freesound, or one an extension adds) into the job as WAV files, measured (where the sound starts, its loudest stretch, its peak) and with their licence and attribution, the same fields whichever library they come from.
 - **sfx.search** (contract) — Search a sound library (freesound, or one an extension adds) for recorded sound effects and ambiences, and get candidates with their length, licence, author and a preview link, the same fields whichever library answers.
+- **video.generate** (contract) — Make one short clip from a prompt, optionally starting from an image (and ending on one), with the same fields and result whichever provider makes it: a vendor API, an aggregator or your own ComfyUI server. Paid calls are reserved against the workspace's budgets first.
 - **voice.list** (contract) — List the voices one voice provider can speak with, as {id, name} plus whatever else the provider knows. Pass an id as voice to voice.speak with the same provider.
 - **voice.speak** (contract) — Speak voice-over lines with any voice provider (piper: local, elevenlabs: cloud) and get one WAV per line with the same timing fields, so changing provider changes nothing downstream.
 - **audio.levels** — RMS, sample peak and ungated LUFS per time window of an audio or video file, using explicit windows, a fixed step, or a musical bar/beat grid.
@@ -32,6 +33,11 @@ Every motionex tool takes a JSON object. Any file input is a ref: a workspace pa
 - **sfx.freesound-search** — The Freesound provider of sfx.search: search Freesound's recorded sound effects and ambiences, filtered by licence and length, and list candidates with their licence, author and a preview link. Needs the freesound_api_key secret file and network access.
 - **sfx.synth** — Synthesize sound effects from a recipe module: a workspace .mjs or the built-in generic recipes. Each sound is finished (trim, fades, normalise), written as a WAV and measured.
 - **timeline.layout** — Lay scenes out from voice-over lines, or cut them to a song's form (scenes in beats or bars, or until bar N): cue times, scene lengths, optional beat snapping, music markers, named times and a grid report. Writes timeline.json and dialogue-clips.json.
+- **video.comfyui** — The ComfyUI provider of video.generate: run a saved ComfyUI workflow (API format) on your ComfyUI server as an HTTP API, with the prompt, images, seed and length filled in, and get the clip back. Needs the comfyui_url secret file.
+- **video.kling** — The Kling provider of video.generate: Kling 4.0, 3.0 and 2.x clips from a prompt, a first frame or first and last frames, on Kling's API-key API. Needs the kling_api_key secret file.
+- **video.minimax** — The MiniMax provider of video.generate: MiniMax H3 (Hailuo 3) clips from a prompt, a first frame or first and last frames, 4 to 15 s, with sound by default. Needs the minimax_api_key secret file.
+- **video.openrouter** — The OpenRouter provider of video.generate: many video models behind one key (MiniMax Hailuo, Seedance, Veo, Wan, Runway...), with the real cost of every job reported back. Needs the openrouter_api_key secret file.
+- **video.seedance** — The Seedance provider of video.generate: ByteDance Seedance 2.x clips (24 fps, with sound) from a prompt, a first frame or first and last frames, on BytePlus ModelArk. Needs the ark_api_key secret file.
 - **voice.elevenlabs** — The ElevenLabs provider of voice.speak: speak lines with an ElevenLabs voice to one WAV per line (plus the original MP3), with speech-start/end times. Needs the elevenlabs_api_key secret file and network access.
 - **voice.elevenlabs-voices** — The ElevenLabs provider of voice.list: the voices the key can use, or a catalogue of premade voices when the key may not list them. Needs the elevenlabs_api_key secret file and network access.
 - **voice.phonemize** — Show how a Piper voice will pronounce text as IPA, sentence by sentence, without synthesizing any audio. Use it to check a name, write [[raw phonemes]] lines, or debug odd pronunciation.
@@ -114,6 +120,83 @@ outputs: No files: the result lists the candidates.
       "cc0"
     ],
     "limit": 10
+  }
+}
+```
+
+## video.generate (contract)
+
+**Generate a video clip with a model (any provider)**: Make one short clip from a prompt, optionally starting from an image (and ending on one), with the same fields and result whichever provider makes it: a vendor API, an aggregator or your own ComfyUI server. Paid calls are reserved against the workspace's budgets first.
+
+Submit {"tool": "video.generate", "input": {"provider": "kling", "prompt": "...", "seconds": 5}} and the service runs the provider's own tool (GET /v1/contracts/video.generate lists them and whether each can run here). One job makes one clip, <name>.mp4. Generation is slow (one to several minutes) and paid: before the provider is called, the expected price is reserved against the workspace's spending budgets (GET /v1/spend/budgets); a call no budget has room for fails with budget-exceeded and costs nothing. The result's `cost` says what the call cost and whether that amount is the provider's own figure or an estimate from prices/<provider>.json. A task that was paid for but not fetched (a restart, a canceled job, a failed download) is fetched again without a new charge by submitting the same input with `task_id`. Identical requests reuse the earlier clip by default; submit with cache "off" for a new take. The camera: providers with a camera field use it, the others write the moves into the prompt; the result's `camera_applied` says which.
+
+providers: comfyui → video.comfyui (unavailable: secret "comfyui_url" is missing (file comfyui_url in the secrets dir)) · kling → video.kling (unavailable: secret "kling_api_key" is missing (file kling_api_key in the secrets dir)) · minimax → video.minimax (unavailable: secret "minimax_api_key" is missing (file minimax_api_key in the secrets dir)) · openrouter → video.openrouter (unavailable: secret "openrouter_api_key" is missing (file openrouter_api_key in the secrets dir)) · seedance → video.seedance (unavailable: secret "ark_api_key" is missing (file ark_api_key in the secrets dir)) · version 1.0.0
+
+outputs: <name>.mp4 (the clip as the provider made it). A provider may add files.
+
+| field | type | required | default | description |
+| --- | --- | --- | --- | --- |
+| provider | string | yes |  | Who makes the clip: minimax (MiniMax H3), kling, seedance (BytePlus ModelArk), openrouter (many models, one key), comfyui (your ComfyUI server), or a provider an extension adds. GET /v1/contracts/video.generate lists them and whether each can run here. |
+| prompt | string | yes |  | What happens in the shot: subject, action, setting, light. May be empty when an image leads (image-to-video). |
+| style | string |  |  | The look, kept apart from the prompt so every shot of a project can share it (for example a project's art direction). Added to the prompt as "Style: ...". |
+| negative_prompt | string |  |  | What to keep out of the shot. Providers that have no such field add a warning and ignore it. |
+| image | ref |  |  | The first frame (image-to-video): a workspace PNG or JPEG, or a job:/pin: ref, for example a graded still or the last frame of the previous shot. |
+| end_image | ref |  |  | The last frame, for providers that can end on one (first-and-last-frame). Needs `image`. |
+| seconds | number |  |  | Length of the clip. Each provider accepts only some lengths (often 5 or 10, or 6 or 10); its tool says which, and the result's `seconds` is what came back. |
+| aspect | string |  |  | Shape, for example 16:9, 9:16 or 1:1. With `image`, most providers follow the image's shape instead. |
+| resolution | string |  |  | Resolution class, for example 480p, 720p, 768p, 1080p, 2k or 4k. Each provider accepts only some, per model; its tool says which. |
+| model | string |  |  | The provider's model id. Each provider has its own default; its tool lists the ids it knows. |
+| camera | array |  |  | Camera moves, in order: static, truck-left, truck-right, pan-left, pan-right, push-in, pull-out, pedestal-up, pedestal-down, tilt-up, tilt-down, zoom-in, zoom-out, shake, tracking. |
+| camera[] | enum |  |  | One camera move. |
+| seed | integer |  |  | Seed, for providers that take one (a warning otherwise). The same seed and input is not a promise of the same clip with every provider. |
+| audio | boolean |  |  | Ask for sound with the picture, for models that can make it (a warning otherwise). |
+| name | string |  |  | Output file name without .mp4. |
+| max_usd | number |  |  | The most this call may cost. The job fails before any call when the price passes it, and when the provider's price table has no rule for this call, this is the amount reserved. |
+| task_id | string |  |  | Fetch an earlier task of this provider instead of starting a new one: no new charge. Its id is in the earlier job's log, result or error. |
+
+### Example: A 5 s shot from a prompt, with a slow push-in
+
+```json
+{
+  "tool": "video.generate",
+  "input": {
+    "provider": "kling",
+    "prompt": "A lighthouse on a cliff at dusk, waves breaking below",
+    "seconds": 5,
+    "aspect": "9:16",
+    "camera": [
+      "push-in"
+    ],
+    "max_usd": 1
+  }
+}
+```
+
+### Example: Animate a graded still (image-to-video) with a style shared by the project
+
+```json
+{
+  "tool": "video.generate",
+  "input": {
+    "provider": "minimax",
+    "prompt": "She turns towards the window",
+    "image": "projects/upstairs/stills/s04.png",
+    "style": "35mm film, soft tungsten light",
+    "seconds": 6,
+    "name": "s04"
+  }
+}
+```
+
+### Example: Fetch a task that was paid for but not downloaded
+
+```json
+{
+  "tool": "video.generate",
+  "input": {
+    "provider": "kling",
+    "prompt": "A lighthouse on a cliff at dusk, waves breaking below",
+    "task_id": "8590a1c3"
   }
 }
 ```
@@ -1857,6 +1940,230 @@ class: light · deterministic: yes · cache: auto · version 1.1.0 · presets: v
   "envelope": {
     "fps": 10
   }
+}
+```
+
+## video.comfyui
+
+**Video generation (ComfyUI server)**: The ComfyUI provider of video.generate: run a saved ComfyUI workflow (API format) on your ComfyUI server as an HTTP API, with the prompt, images, seed and length filled in, and get the clip back. Needs the comfyui_url secret file.
+
+The server is reached only through its HTTP API: images are uploaded with POST /upload/image, the filled-in workflow is queued with POST /prompt, the job polls GET /history/<prompt_id> (and GET /queue), and the saved video is downloaded with GET /view. Which model runs, its steps and its sampler are the workflow's; this tool only sets the inputs named in `bind` and `set`. Camera moves are written into the prompt. Secrets (files in the secrets dir, never in a workspace): comfyui_url (the server address, required), comfyui_token (sent as a Bearer token, for a proxy or gateway in front of ComfyUI, optional) and comfyui_org_api_key (passed as extra_data.api_key_comfy_org, for workflows whose API nodes call paid models through comfy.org, optional). Cost: prices/comfyui.json says how calls are billed; by default the server is self-hosted and calls are recorded at 0 USD; a workflow that calls paid API nodes needs a rule there (or max_usd). A task is the server's prompt_id; if the job stops while the server works, submit again with task_id to download the result without queueing it again.
+
+class: video-gen · deterministic: no · cache: reuse · version 1.0.0 · unavailable: secret "comfyui_url" is missing (file comfyui_url in the secrets dir) · implements: video.generate (provider comfyui)
+
+| field | type | required | default | description |
+| --- | --- | --- | --- | --- |
+| prompt | string | yes |  | What happens in the shot: subject, action, setting, light. May be empty when an image leads (image-to-video). |
+| style | string |  |  | The look, kept apart from the prompt so every shot of a project can share it (for example a project's art direction). Added to the prompt as "Style: ...". |
+| negative_prompt | string |  |  | What to keep out of the shot. Providers that have no such field add a warning and ignore it. |
+| image | ref |  |  | The first frame (image-to-video): a workspace PNG or JPEG, or a job:/pin: ref, for example a graded still or the last frame of the previous shot. |
+| end_image | ref |  |  | The last frame, for providers that can end on one (first-and-last-frame). Needs `image`. |
+| seconds | number |  |  | Length of the clip, set at bind.seconds (or bind.frames with fps). The workflow's own length is used when it is not bound. |
+| aspect | string |  |  | Shape, for example 16:9, 9:16 or 1:1. With `image`, most providers follow the image's shape instead. |
+| resolution | string |  |  | Resolution class, for example 480p, 720p, 768p, 1080p, 2k or 4k. Each provider accepts only some, per model; its tool says which. |
+| model | string |  |  | A name for the model the workflow runs, for the ledger and the result (default: the workflow file name). The workflow itself decides what runs. |
+| camera | array |  |  | Camera moves, in order: static, truck-left, truck-right, pan-left, pan-right, push-in, pull-out, pedestal-up, pedestal-down, tilt-up, tilt-down, zoom-in, zoom-out, shake, tracking. |
+| camera[] | enum |  |  | One camera move. |
+| seed | integer |  |  | Seed, for providers that take one (a warning otherwise). The same seed and input is not a promise of the same clip with every provider. |
+| audio | boolean |  |  | Ask for sound with the picture, for models that can make it (a warning otherwise). |
+| name | string |  |  | Output file name without .mp4. |
+| max_usd | number |  |  | The most this call may cost. The job fails before any call when the price passes it, and when the provider's price table has no rule for this call, this is the amount reserved. |
+| task_id | string |  |  | Fetch an earlier task of this provider instead of starting a new one: no new charge. Its id is in the earlier job's log, result or error. |
+| workflow | ref | yes |  | The workflow to run, in ComfyUI's API format (in ComfyUI: Workflow > Export (API)), as a workspace file, for example workflows/hailuo-i2v.api.json. The editor format (with "nodes" and "links") is refused. |
+| bind | object | yes |  | Where each request field goes in the workflow, as "<node id>.inputs.<input name>" (node ids are the keys of the API-format file). Fields that are not bound keep the workflow's own values and add a warning. |
+| bind.prompt | string | yes |  | The text input that takes the prompt (with style and camera), e.g. "6.inputs.text". |
+| bind.negative_prompt | string |  |  | The text input for negative_prompt. |
+| bind.image | string |  |  | The LoadImage input that takes the first frame, e.g. "12.inputs.image". The image is uploaded to the server first. |
+| bind.end_image | string |  |  | The LoadImage input for the last frame. |
+| bind.seed | string |  |  | The seed (or noise_seed) input. |
+| bind.seconds | string |  |  | An input that takes the length in seconds. |
+| bind.frames | string |  |  | An input that takes the length in frames (needs `fps`: frames = seconds x fps, +1 with frames_plus_one). |
+| bind.fps | string |  |  | An input that takes the frame rate. |
+| bind.width | string |  |  | An input that takes the width (computed from aspect and resolution, a multiple of 16). |
+| bind.height | string |  |  | An input that takes the height. |
+| set | object |  |  | Any other node inputs to set, as {"<node id>.inputs.<name>": value}, e.g. {"3.inputs.steps": 30}. |
+| fps | number |  |  | The workflow's frame rate, used to turn seconds into frames for bind.frames and set at bind.fps. |
+| frames_plus_one | boolean |  | false | Add one frame to the count (models that want 4n+1 or 8n+1 frames, e.g. 121 for 5 s at 24 fps). |
+| output_node | string |  |  | The id of the node whose saved video is the clip, when the workflow saves more than one. |
+
+### Example: An image-to-video workflow exported from ComfyUI
+
+```json
+{
+  "prompt": "She turns towards the window, curtains move in the wind",
+  "image": "projects/upstairs/stills/s04.png",
+  "workflow": "workflows/i2v.api.json",
+  "bind": {
+    "prompt": "6.inputs.text",
+    "image": "12.inputs.image",
+    "seed": "3.inputs.seed",
+    "frames": "40.inputs.length"
+  },
+  "fps": 24,
+  "frames_plus_one": true,
+  "seconds": 5,
+  "seed": 7
+}
+```
+
+## video.kling
+
+**Video generation (Kling)**: The Kling provider of video.generate: Kling 4.0, 3.0 and 2.x clips from a prompt, a first frame or first and last frames, on Kling's API-key API. Needs the kling_api_key secret file.
+
+Uses Kling's API-key design, where the model is in the path (POST /text-to-video/<model> or /image-to-video/<model>, poll GET /tasks?task_ids=, download outputs[].url; MX_KLING_URL sets the host, default https://api-singapore.klingai.com). Models: kling-4.0 (3 to 30 s, 720p/1080p/4k), kling-4.0-flash (3 to 20 s, 720p), kling-3.0-turbo, kling-v3 (3 to 15 s), kling-v2-6 and kling-v2-5-turbo (5 or 10 s). The legacy access-key/secret-key API (JWT) is not used. Kling reports what each task cost; an amount in USD settles the ledger exactly. The job's id is sent as external_task_id. Camera moves and negative_prompt are written into the prompt (the API has no field for them). The expected price (prices/kling.json) is reserved against the workspace budgets before the task is created; if the job stops after the task was created, submit the same input with task_id to download it without paying again. Identical requests reuse the earlier clip (cache "reuse"); submit with cache "off" for a new take.
+
+class: video-gen · deterministic: no · cache: reuse · version 1.0.0 · unavailable: secret "kling_api_key" is missing (file kling_api_key in the secrets dir) · implements: video.generate (provider kling)
+
+| field | type | required | default | description |
+| --- | --- | --- | --- | --- |
+| prompt | string | yes |  | What happens in the shot: subject, action, setting, light. May be empty when an image leads (image-to-video). |
+| style | string |  |  | The look, kept apart from the prompt so every shot of a project can share it (for example a project's art direction). Added to the prompt as "Style: ...". |
+| negative_prompt | string |  |  | What to keep out of the shot. Providers that have no such field add a warning and ignore it. |
+| image | ref |  |  | The first frame (image-to-video): a workspace PNG or JPEG, or a job:/pin: ref, for example a graded still or the last frame of the previous shot. |
+| end_image | ref |  |  | The last frame (kling-4.0, kling-v3, kling-v2-6). Needs `image`. |
+| seconds | number |  |  | Length in whole seconds, per model: 3 to 30 (4.0), 3 to 20 (4.0-flash), 3 to 15 (v3, 3.0-turbo), 5 or 10 (2.x). Default 5. |
+| aspect | string |  |  | Shape: 16:9, 9:16 or 1:1 (4.0 adds 21:9, 4:3, 3:4). Not sent with an image: the clip follows the image. |
+| resolution | string |  | "720p" | Resolution: 720p (default), 1080p or 4k, per model. |
+| model | string |  | "kling-v3" | Kling model id (path name): kling-v3 (default), kling-4.0, kling-4.0-flash, kling-3.0-turbo, kling-v2-6, kling-v2-5-turbo. |
+| camera | array |  |  | Camera moves, in order: static, truck-left, truck-right, pan-left, pan-right, push-in, pull-out, pedestal-up, pedestal-down, tilt-up, tilt-down, zoom-in, zoom-out, shake, tracking. |
+| camera[] | enum |  |  | One camera move. |
+| seed | integer |  |  | Seed, for providers that take one (a warning otherwise). The same seed and input is not a promise of the same clip with every provider. |
+| audio | boolean |  |  | Native sound (audio "native") or none ("off"); kling-v3 with sound costs more. Left to the model when absent. |
+| name | string |  |  | Output file name without .mp4. |
+| max_usd | number |  |  | The most this call may cost. The job fails before any call when the price passes it, and when the provider's price table has no rule for this call, this is the amount reserved. |
+| task_id | string |  |  | Fetch an earlier task of this provider instead of starting a new one: no new charge. Its id is in the earlier job's log, result or error. |
+
+### Example: A 5 s first-frame shot
+
+```json
+{
+  "prompt": "The door opens slowly, dust in the light",
+  "image": "projects/upstairs/stills/s02.png",
+  "seconds": 5,
+  "camera": [
+    "push-in"
+  ],
+  "max_usd": 1
+}
+```
+
+## video.minimax
+
+**Video generation (MiniMax H3)**: The MiniMax provider of video.generate: MiniMax H3 (Hailuo 3) clips from a prompt, a first frame or first and last frames, 4 to 15 s, with sound by default. Needs the minimax_api_key secret file.
+
+Uses MiniMax's v2 video API (POST /v2/video_generation, poll /v2/query/video_generation/<task_id>, download content.url; MX_MINIMAX_URL sets the host, https://api.minimax.cn in China). Models: MiniMax-H3 (480p, 768p, 2k), -Highspeed, -Lite, -Max and -Max-Turbo (5 to 15 s), -MG (768p, 2k), -NC (fast previews). With an image the clip follows the image's shape. MiniMax reports output seconds, not money: the ledger settles at those seconds times the listed rate. The API takes no seed or negative prompt. Camera moves and negative_prompt are written into the prompt (the API has no field for them). The expected price (prices/minimax.json) is reserved against the workspace budgets before the task is created; if the job stops after the task was created, submit the same input with task_id to download it without paying again. Identical requests reuse the earlier clip (cache "reuse"); submit with cache "off" for a new take.
+
+class: video-gen · deterministic: no · cache: reuse · version 1.0.0 · unavailable: secret "minimax_api_key" is missing (file minimax_api_key in the secrets dir) · implements: video.generate (provider minimax)
+
+| field | type | required | default | description |
+| --- | --- | --- | --- | --- |
+| prompt | string | yes |  | What happens in the shot: subject, action, setting, light. May be empty when an image leads (image-to-video). |
+| style | string |  |  | The look, kept apart from the prompt so every shot of a project can share it (for example a project's art direction). Added to the prompt as "Style: ...". |
+| negative_prompt | string |  |  | What to keep out of the shot. Providers that have no such field add a warning and ignore it. |
+| image | ref |  |  | The first frame (image-to-video): a workspace PNG or JPEG, or a job:/pin: ref, for example a graded still or the last frame of the previous shot. |
+| end_image | ref |  |  | The last frame, for providers that can end on one (first-and-last-frame). Needs `image`. |
+| seconds | number |  |  | Length in whole seconds: 4 to 15 (5 to 15 on the Max models). Default 6. |
+| aspect | string |  |  | Shape, for example 16:9, 9:16 or 1:1. With `image`, most providers follow the image's shape instead. |
+| resolution | string |  | "768p" | Resolution: 480p, 768p (default) or 2k (MiniMax-H3 and -MG only). |
+| model | string |  | "MiniMax-H3" | MiniMax video model: MiniMax-H3 (default), MiniMax-H3-Highspeed, MiniMax-H3-Lite, MiniMax-H3-Max, MiniMax-H3-Max-Turbo, MiniMax-H3-MG, MiniMax-H3-NC. |
+| camera | array |  |  | Camera moves, in order: static, truck-left, truck-right, pan-left, pan-right, push-in, pull-out, pedestal-up, pedestal-down, tilt-up, tilt-down, zoom-in, zoom-out, shake, tracking. |
+| camera[] | enum |  |  | One camera move. |
+| seed | integer |  |  | Seed, for providers that take one (a warning otherwise). The same seed and input is not a promise of the same clip with every provider. |
+| audio | boolean |  |  | Make sound with the picture (MiniMax's default is true). |
+| name | string |  |  | Output file name without .mp4. |
+| max_usd | number |  |  | The most this call may cost. The job fails before any call when the price passes it, and when the provider's price table has no rule for this call, this is the amount reserved. |
+| task_id | string |  |  | Fetch an earlier task of this provider instead of starting a new one: no new charge. Its id is in the earlier job's log, result or error. |
+
+### Example: A 6 s 768p shot
+
+```json
+{
+  "prompt": "Rain on a neon street at night, a cyclist passes",
+  "seconds": 6,
+  "aspect": "9:16",
+  "camera": [
+    "tracking"
+  ],
+  "max_usd": 1
+}
+```
+
+## video.openrouter
+
+**Video generation (OpenRouter)**: The OpenRouter provider of video.generate: many video models behind one key (MiniMax Hailuo, Seedance, Veo, Wan, Runway...), with the real cost of every job reported back. Needs the openrouter_api_key secret file.
+
+Uses OpenRouter's video API (POST /videos, poll GET /videos/<id>, download GET /videos/<id>/content; MX_OPENROUTER_URL sets the host). Any model in GET https://openrouter.ai/api/v1/videos/models can be named, for example minimax/hailuo-3, minimax/hailuo-3-max, bytedance/seedance-2.0, google/veo-3.1; each model has its own lengths, resolutions and shapes, and OpenRouter refuses the ones it does not take (nothing is charged then). OpenRouter reports each job's cost in USD (usage.cost), which settles the ledger exactly; the price table is only for the reservation, so a model it does not list needs max_usd. Kling is not on OpenRouter. Camera moves and negative_prompt are written into the prompt (the API has no field for them). The expected price (prices/openrouter.json) is reserved against the workspace budgets before the task is created; if the job stops after the task was created, submit the same input with task_id to download it without paying again. Identical requests reuse the earlier clip (cache "reuse"); submit with cache "off" for a new take.
+
+class: video-gen · deterministic: no · cache: reuse · version 1.0.0 · unavailable: secret "openrouter_api_key" is missing (file openrouter_api_key in the secrets dir) · implements: video.generate (provider openrouter)
+
+| field | type | required | default | description |
+| --- | --- | --- | --- | --- |
+| prompt | string | yes |  | What happens in the shot: subject, action, setting, light. May be empty when an image leads (image-to-video). |
+| style | string |  |  | The look, kept apart from the prompt so every shot of a project can share it (for example a project's art direction). Added to the prompt as "Style: ...". |
+| negative_prompt | string |  |  | What to keep out of the shot. Providers that have no such field add a warning and ignore it. |
+| image | ref |  |  | The first frame (image-to-video): a workspace PNG or JPEG, or a job:/pin: ref, for example a graded still or the last frame of the previous shot. |
+| end_image | ref |  |  | The last frame, for providers that can end on one (first-and-last-frame). Needs `image`. |
+| seconds | number |  |  | Length in whole seconds the model takes. Default 5. |
+| aspect | string |  |  | Shape, for example 16:9, 9:16 or 1:1. With `image`, most providers follow the image's shape instead. |
+| resolution | string |  |  | Resolution the model takes, for example 480p, 768p, 1080p (the model's own when absent). |
+| model | string |  | "minimax/hailuo-3-max" | OpenRouter video model id, for example minimax/hailuo-3-max (default), minimax/hailuo-3, bytedance/seedance-2.0, google/veo-3.1. |
+| camera | array |  |  | Camera moves, in order: static, truck-left, truck-right, pan-left, pan-right, push-in, pull-out, pedestal-up, pedestal-down, tilt-up, tilt-down, zoom-in, zoom-out, shake, tracking. |
+| camera[] | enum |  |  | One camera move. |
+| seed | integer |  |  | Seed, for providers that take one (a warning otherwise). The same seed and input is not a promise of the same clip with every provider. |
+| audio | boolean |  |  | Ask for sound with the picture, for models that can make it (a warning otherwise). |
+| name | string |  |  | Output file name without .mp4. |
+| max_usd | number |  |  | The most this call may cost. The job fails before any call when the price passes it, and when the provider's price table has no rule for this call, this is the amount reserved. |
+| task_id | string |  |  | Fetch an earlier task of this provider instead of starting a new one: no new charge. Its id is in the earlier job's log, result or error. |
+
+### Example: A 5 s shot on MiniMax through OpenRouter
+
+```json
+{
+  "prompt": "A kite rises over a grey beach",
+  "seconds": 5,
+  "aspect": "9:16",
+  "max_usd": 1
+}
+```
+
+## video.seedance
+
+**Video generation (Seedance)**: The Seedance provider of video.generate: ByteDance Seedance 2.x clips (24 fps, with sound) from a prompt, a first frame or first and last frames, on BytePlus ModelArk. Needs the ark_api_key secret file.
+
+Uses ModelArk's task API (POST /contents/generations/tasks, poll /contents/generations/tasks/<id>, download content.video_url within 24 h; MX_ARK_URL sets the host, default https://ark.ap-southeast.bytepluses.com/api/v3; Volcengine Ark in China is https://ark.cn-beijing.volces.com/api/v3 with its own model ids). Models: dreamina-seedance-2-0-260128 (default, 4 to 15 s, up to 4k), -2-0-fast-260128 and -2-0-mini-260615 (480p/720p), dreamina-seedance-2-5-260628 (4 to 30 s), -2-5-flash-261115. Seedance bills tokens: the ledger settles at usage.completion_tokens times the listed price per million. Seedance 2.x has a minimum charge and a low concurrency limit (3 tasks for individual accounts). Camera moves and negative_prompt are written into the prompt (the API has no field for them). The expected price (prices/seedance.json) is reserved against the workspace budgets before the task is created; if the job stops after the task was created, submit the same input with task_id to download it without paying again. Identical requests reuse the earlier clip (cache "reuse"); submit with cache "off" for a new take.
+
+class: video-gen · deterministic: no · cache: reuse · version 1.0.0 · unavailable: secret "ark_api_key" is missing (file ark_api_key in the secrets dir) · implements: video.generate (provider seedance)
+
+| field | type | required | default | description |
+| --- | --- | --- | --- | --- |
+| prompt | string | yes |  | What happens in the shot: subject, action, setting, light. May be empty when an image leads (image-to-video). |
+| style | string |  |  | The look, kept apart from the prompt so every shot of a project can share it (for example a project's art direction). Added to the prompt as "Style: ...". |
+| negative_prompt | string |  |  | What to keep out of the shot. Providers that have no such field add a warning and ignore it. |
+| image | ref |  |  | The first frame (image-to-video): a workspace PNG or JPEG, or a job:/pin: ref, for example a graded still or the last frame of the previous shot. |
+| end_image | ref |  |  | The last frame, for providers that can end on one (first-and-last-frame). Needs `image`. |
+| seconds | number |  |  | Length in whole seconds: 4 to 15 (2.0), 4 to 30 (2.5). Default 5. |
+| aspect | string |  |  | Shape, for example 16:9, 9:16 or 1:1. With `image`, most providers follow the image's shape instead. |
+| resolution | string |  | "720p" | Resolution: 480p, 720p (default), 1080p or 4k, per model. |
+| model | string |  | "dreamina-seedance-2-0-260128" | ModelArk model id: dreamina-seedance-2-0-260128 (default), dreamina-seedance-2-0-fast-260128, dreamina-seedance-2-0-mini-260615, dreamina-seedance-2-5-260628, dreamina-seedance-2-5-flash-261115. |
+| camera | array |  |  | Camera moves, in order: static, truck-left, truck-right, pan-left, pan-right, push-in, pull-out, pedestal-up, pedestal-down, tilt-up, tilt-down, zoom-in, zoom-out, shake, tracking. |
+| camera[] | enum |  |  | One camera move. |
+| seed | integer |  |  | Seed. BytePlus documents it for Seedance 1.0; 2.x models may ignore it. |
+| audio | boolean |  |  | Make sound with the picture (Seedance's default is true). |
+| name | string |  |  | Output file name without .mp4. |
+| max_usd | number |  |  | The most this call may cost. The job fails before any call when the price passes it, and when the provider's price table has no rule for this call, this is the amount reserved. |
+| task_id | string |  |  | Fetch an earlier task of this provider instead of starting a new one: no new charge. Its id is in the earlier job's log, result or error. |
+
+### Example: A 5 s 720p shot
+
+```json
+{
+  "prompt": "A paper boat drifts down a gutter after rain",
+  "seconds": 5,
+  "aspect": "16:9",
+  "camera": [
+    "tracking"
+  ],
+  "max_usd": 1.5
 }
 ```
 

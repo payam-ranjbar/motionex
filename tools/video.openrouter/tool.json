@@ -1,0 +1,241 @@
+{
+  "name": "video.openrouter",
+  "version": "1.0.0",
+  "title": "Video generation (OpenRouter)",
+  "summary": "The OpenRouter provider of video.generate: many video models behind one key (MiniMax Hailuo, Seedance, Veo, Wan, Runway...), with the real cost of every job reported back. Needs the openrouter_api_key secret file.",
+  "description": "Uses OpenRouter's video API (POST /videos, poll GET /videos/<id>, download GET /videos/<id>/content; MX_OPENROUTER_URL sets the host). Any model in GET https://openrouter.ai/api/v1/videos/models can be named, for example minimax/hailuo-3, minimax/hailuo-3-max, bytedance/seedance-2.0, google/veo-3.1; each model has its own lengths, resolutions and shapes, and OpenRouter refuses the ones it does not take (nothing is charged then). OpenRouter reports each job's cost in USD (usage.cost), which settles the ledger exactly; the price table is only for the reservation, so a model it does not list needs max_usd. Kling is not on OpenRouter. Camera moves and negative_prompt are written into the prompt (the API has no field for them). The expected price (prices/openrouter.json) is reserved against the workspace budgets before the task is created; if the job stops after the task was created, submit the same input with task_id to download it without paying again. Identical requests reuse the earlier clip (cache \"reuse\"); submit with cache \"off\" for a new take.",
+  "kind": "node",
+  "handler": "handler.mjs",
+  "deterministic": false,
+  "cache_default": "reuse",
+  "resources": {
+    "class": "video-gen"
+  },
+  "timeout_s": 3600,
+  "requires": {
+    "binaries": ["ffmpeg", "ffprobe"],
+    "secrets": ["openrouter_api_key"]
+  },
+  "implements": [
+    {
+      "contract": "video.generate",
+      "provider": "openrouter"
+    }
+  ],
+  "input_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["prompt"],
+    "properties": {
+      "prompt": {
+        "type": "string",
+        "maxLength": 4000,
+        "description": "What happens in the shot: subject, action, setting, light. May be empty when an image leads (image-to-video)."
+      },
+      "style": {
+        "type": "string",
+        "maxLength": 1000,
+        "description": "The look, kept apart from the prompt so every shot of a project can share it (for example a project's art direction). Added to the prompt as \"Style: ...\"."
+      },
+      "negative_prompt": {
+        "type": "string",
+        "maxLength": 2000,
+        "description": "What to keep out of the shot. Providers that have no such field add a warning and ignore it."
+      },
+      "image": {
+        "type": "string",
+        "x-mx-ref": true,
+        "description": "The first frame (image-to-video): a workspace PNG or JPEG, or a job:/pin: ref, for example a graded still or the last frame of the previous shot."
+      },
+      "end_image": {
+        "type": "string",
+        "x-mx-ref": true,
+        "description": "The last frame, for providers that can end on one (first-and-last-frame). Needs `image`."
+      },
+      "seconds": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 60,
+        "description": "Length in whole seconds the model takes. Default 5."
+      },
+      "aspect": {
+        "type": "string",
+        "pattern": "^\\d{1,2}:\\d{1,2}$",
+        "description": "Shape, for example 16:9, 9:16 or 1:1. With `image`, most providers follow the image's shape instead."
+      },
+      "resolution": {
+        "type": "string",
+        "pattern": "^(\\d{3,4}p|[1-8]k)$",
+        "description": "Resolution the model takes, for example 480p, 768p, 1080p (the model's own when absent)."
+      },
+      "model": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "OpenRouter video model id, for example minimax/hailuo-3-max (default), minimax/hailuo-3, bytedance/seedance-2.0, google/veo-3.1.",
+        "default": "minimax/hailuo-3-max"
+      },
+      "camera": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 3,
+        "description": "Camera moves, in order: static, truck-left, truck-right, pan-left, pan-right, push-in, pull-out, pedestal-up, pedestal-down, tilt-up, tilt-down, zoom-in, zoom-out, shake, tracking.",
+        "items": {
+          "type": "string",
+          "enum": [
+            "static",
+            "truck-left",
+            "truck-right",
+            "pan-left",
+            "pan-right",
+            "push-in",
+            "pull-out",
+            "pedestal-up",
+            "pedestal-down",
+            "tilt-up",
+            "tilt-down",
+            "zoom-in",
+            "zoom-out",
+            "shake",
+            "tracking"
+          ],
+          "description": "One camera move."
+        }
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Seed, for providers that take one (a warning otherwise). The same seed and input is not a promise of the same clip with every provider."
+      },
+      "audio": {
+        "type": "boolean",
+        "description": "Ask for sound with the picture, for models that can make it (a warning otherwise)."
+      },
+      "name": {
+        "type": "string",
+        "pattern": "^[\\w.-]{1,64}$",
+        "description": "Output file name without .mp4."
+      },
+      "max_usd": {
+        "type": "number",
+        "minimum": 0,
+        "description": "The most this call may cost. The job fails before any call when the price passes it, and when the provider's price table has no rule for this call, this is the amount reserved."
+      },
+      "task_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "Fetch an earlier task of this provider instead of starting a new one: no new charge. Its id is in the earlier job's log, result or error."
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "provider",
+      "model",
+      "task_id",
+      "file",
+      "seconds",
+      "width",
+      "height",
+      "fps",
+      "has_audio",
+      "prompt",
+      "camera_applied",
+      "cost",
+      "warnings"
+    ],
+    "properties": {
+      "provider": {
+        "type": "string",
+        "description": "The provider that made the clip."
+      },
+      "model": {
+        "type": "string",
+        "description": "The model that made it."
+      },
+      "task_id": {
+        "type": "string",
+        "description": "The provider's task id (pass it as task_id to fetch the clip again without paying)."
+      },
+      "file": {
+        "type": "string",
+        "description": "The clip, <name>.mp4."
+      },
+      "seconds": {
+        "type": "number",
+        "description": "Length of the clip as measured."
+      },
+      "width": {
+        "type": "integer",
+        "description": "Width in pixels."
+      },
+      "height": {
+        "type": "integer",
+        "description": "Height in pixels."
+      },
+      "fps": {
+        "type": "number",
+        "description": "Frame rate."
+      },
+      "has_audio": {
+        "type": "boolean",
+        "description": "True when the clip has a sound track."
+      },
+      "prompt": {
+        "type": "string",
+        "description": "The text the provider received (prompt, style and, for prompt-only providers, the camera)."
+      },
+      "camera_applied": {
+        "type": "string",
+        "enum": ["none", "field", "prompt"],
+        "description": "How the camera moves were given to the provider: none (no moves asked), field (its own camera parameter) or prompt (written into the text)."
+      },
+      "cost": {
+        "type": "object",
+        "required": ["usd", "estimated", "charged"],
+        "description": "What this job cost.",
+        "properties": {
+          "usd": {
+            "type": "number",
+            "description": "US dollars (0 for a resumed task or a free/self-hosted provider)."
+          },
+          "estimated": {
+            "type": "boolean",
+            "description": "True when usd comes from the price table, not from the provider."
+          },
+          "charged": {
+            "type": "boolean",
+            "description": "False when nothing new was paid (task_id resume)."
+          },
+          "credits": {
+            "type": ["number", "null"],
+            "description": "The provider's own units, when it reports them."
+          }
+        }
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Fields the provider ignored, lengths it changed, moderation notes."
+      }
+    }
+  },
+  "examples": [
+    {
+      "title": "A 5 s shot on MiniMax through OpenRouter",
+      "run": false,
+      "input": {
+        "prompt": "A kite rises over a grey beach",
+        "seconds": 5,
+        "aspect": "9:16",
+        "max_usd": 1
+      }
+    }
+  ]
+}

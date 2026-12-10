@@ -72,9 +72,30 @@ suggested fix. Items fixed since are removed from this list; `docs/retro-2026-11
     inputs stay until the caller deletes them. Suggested fix: a scratch area for uploads that a job cleans up when it
     ends, or a second read-only mount.
 
+## Generated video and spend (added 2026-11-29)
+
+11. **The video providers are tested against fakes, not the live APIs.** Every request and answer shape comes from the
+    vendors' docs (2026-11-29) and is exercised by `test/tools/video-*.test.mjs` against local fakes; no live call has
+    been made yet. Unconfirmed in the docs: MiniMax v2 image items (`image_url` with a `role`), Kling's `/tasks`
+    answer shape and whether its result URLs need the key, Seedance 2.x `seed`. Suggested fix: one small live call
+    per provider (480p or 720p, the shortest length, a 1 USD budget), and correct the adapter from what comes back.
+12. **Command tools cannot reserve money.** `ctx.spend` is an IPC request from a node handler; the JSONL protocol of
+    command tools is one-way. Suggested fix: a `spend` request line answered on the tool's stdin, when a paid command
+    tool appears.
+13. **ComfyUI partner-node credits are not read back.** A workflow that calls paid models through comfy.org reports its
+    cost only as a WebSocket text frame ("Price: N credits", 211 credits per USD), so the ledger keeps the estimate
+    from `prices/comfyui.json`. Suggested fix: listen on `/ws?clientId=` for the job's frames and settle from them.
+14. **Two older HTTP clients.** `src/lib/elevenlabs.mjs` and `src/lib/freesound.mjs` keep their own retry code;
+    `src/lib/http.mjs` now does the same for every new provider. Suggested fix: move both onto it.
+15. **Not covered by video.generate yet:** reference images and videos (MiniMax H3, Kling omni, Seedance), edit and
+    extend (Seedance 2.x, Kling `base_video`, OpenRouter `previous_job_id`), MiniMax's v1 Hailuo models with their
+    bracket camera commands, Kling's legacy `camera_control` (JWT API). Each is a provider field to add when a project
+    needs it.
+
 ## Left open on purpose (owner's decision)
 - Image generation is outside motionex. Studios that use an image model (a local CLI on the host, with the
   user's own login) wrap it themselves: attachments with named roles, the saved path, refusals and retries. A
-  contract would give one result shape, but the provider runs on the host, not in the container.
+  contract would give one result shape, but the provider runs on the host, not in the container. Its usage is
+  recorded with `POST /v1/spend` (billing `subscription`) so a project's spend report is whole.
 - The Docker image is about 2.3 GB.
 - A Windows file-rename race in the agent dispatcher (outside this repo).

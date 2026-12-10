@@ -36,7 +36,13 @@ export {};
  * @property {string} elevenlabsUrl
  * @property {number} elevenlabsDailyCharLimit
  * @property {string} freesoundUrl
+ * @property {string} minimaxUrl   video.minimax API (MX_MINIMAX_URL; https://api.minimax.cn in China)
+ * @property {string} klingUrl     video.kling API (MX_KLING_URL)
+ * @property {string} arkUrl       video.seedance API (MX_ARK_URL; Volcengine Ark: https://ark.cn-beijing.volces.com/api/v3)
+ * @property {string} openrouterUrl  video.openrouter API (MX_OPENROUTER_URL)
  * @property {number} musicMaxSeconds
+ * @property {boolean} spendRequireBudget   a paid call that falls under no budget is refused (MX_SPEND_REQUIRE_BUDGET, default true)
+ * @property {string[]} pricesDirs   price tables (prices/ and MX_PRICES_DIRS), later folders win
  * @property {boolean} allowOverride
  * @property {Record<string, string>} libDirs   URL prefix under /_mx/lib/ -> folder
  */
@@ -168,6 +174,8 @@ export {};
  * @property {(message: string) => void} log
  * @property {(name: string) => Promise<string|null>} secret     reads <secretsDir>/<name>, trimmed; null when missing
  * @property {(pid: number) => void} trackProcess  report a child process group (e.g. a browser) so cancel can kill it
+ * @property {{reserve: (req: object) => Promise<string>, commit: (id: string, actual?: object) => Promise<object>,
+ *   release: (id: string, note?: string) => Promise<object>}} spend   the spend ledger (src/runner/spend.mjs); reserve throws budget-exceeded
  * @property {{path: string, probePath: string|null, run: typeof import('../lib/ffmpeg.mjs').runFfmpeg}} ffmpeg
  */
 

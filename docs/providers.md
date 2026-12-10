@@ -53,6 +53,7 @@ to the contract; the registry refuses a contract that sets defaults.
 | `voice.speak` | `piper` → `voice.piper`, `elevenlabs` → `voice.elevenlabs` | `voice`, `lines`, `speed`, `speech_end_threshold_db` | `voice`, `sample_rate`, `lines[]` with speech timing, `warnings`; files `<name>.wav` |
 | `voice.list` | `piper` → `voice.piper-voices`, `elevenlabs` → `voice.elevenlabs-voices` | `search` | `voices: [{id, name, language?, labels?}]`, `warnings?` |
 | `sfx.search` | `freesound` → `sfx.freesound-search` | `query`, `limit`, `min_seconds`, `max_seconds`, `licenses` | `sounds: [{id, name, seconds, license, author, url, license_url?, tags?, preview?}]`, `total?`, `warnings` |
+| `video.generate` | `minimax` → `video.minimax`, `kling` → `video.kling`, `seedance` → `video.seedance`, `openrouter` → `video.openrouter`, `comfyui` → `video.comfyui` | `prompt`, `style`, `negative_prompt`, `image`, `end_image`, `seconds`, `aspect`, `resolution`, `model`, `camera`, `seed`, `audio`, `name`, `max_usd`, `task_id` | `provider`, `model`, `task_id`, `file`, `seconds`, `width`, `height`, `fps`, `has_audio`, `prompt`, `camera_applied`, `cost`, `warnings`; file `<name>.mp4` |
 | `sfx.fetch` | `freesound` → `sfx.freesound` | `sounds` (ids, or `{id, name}`), `licenses` | `sounds: [{name, file, id, seconds, license, author, url, attribution, onset_s, loudest_s, peak_db}]`, `warnings`; files `<name>.wav`, `credits.json` |
 
 The sound-library contracts share one licence vocabulary (`cc0`, `by`, `by-nc`, `sampling+`, and `other` in
@@ -62,6 +63,13 @@ another catalogue) becomes a provider by implementing the same two contracts.
 
 `src/lib/speech.mjs` holds what a Node voice provider needs to match Piper exactly: `normalizeLines` (line naming) and
 `speechBounds` (the same speech-start/end rule as the Piper worker).
+
+The video providers share `src/lib/videogen.mjs`: the prompt they send (prompt, style, camera moves and exclusions
+as text, since no current video API has a reliable camera or negative-prompt field), the paid task's life (reserve,
+create, poll, settle, download, resume with `task_id`) and the measured clip. A provider tool is only its API calls
+(`create`, `poll`, `download`) and the fields its price depends on, passed to `generateClip()`. HTTP goes through
+`src/lib/http.mjs`, which never retries a request that creates a paid task on a 5xx or a dropped connection.
+Paid providers reserve money through `ctx.spend`; see [spend.md](spend.md).
 
 ## Adding a provider
 Example: an OpenAI or Azure text-to-speech provider for `voice.speak`.

@@ -28,6 +28,7 @@ const ROUTE_MODULES = [
   './routes/skill.mjs',
   './routes/view.mjs',
   './routes/listen.mjs',
+  './routes/spend.mjs',
 ];
 
 /** The pathname of a request URL without its query string (never throws). */

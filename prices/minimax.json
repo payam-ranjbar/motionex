@@ -1,0 +1,85 @@
+{
+  "currency": "usd",
+  "billing": "api",
+  "unit": "seconds",
+  "checked": "2026-11-29",
+  "source": "https://platform.minimax.io/docs/pricing/overview.md",
+  "note": "USD per output second, by model and resolution (pay-as-you-go). Input images beyond 5 per task and input video are billed extra and are not counted here. MiniMax reports output seconds, not money: the ledger settles at output_seconds x this rate.",
+  "rules": [
+    {
+      "model": "MiniMax-H3",
+      "resolution": "2k",
+      "usd_per_unit": 0.13
+    },
+    {
+      "model": "MiniMax-H3",
+      "resolution": "768p",
+      "usd_per_unit": 0.08
+    },
+    {
+      "model": "MiniMax-H3",
+      "resolution": "480p",
+      "usd_per_unit": 0.038
+    },
+    {
+      "model": "MiniMax-H3-Highspeed",
+      "resolution": "768p",
+      "usd_per_unit": 0.06
+    },
+    {
+      "model": "MiniMax-H3-Highspeed",
+      "resolution": "480p",
+      "usd_per_unit": 0.04
+    },
+    {
+      "model": "MiniMax-H3-Lite",
+      "resolution": "768p",
+      "usd_per_unit": 0.04
+    },
+    {
+      "model": "MiniMax-H3-Lite",
+      "resolution": "480p",
+      "usd_per_unit": 0.025
+    },
+    {
+      "model": "MiniMax-H3-Max",
+      "resolution": "768p",
+      "usd_per_unit": 0.08
+    },
+    {
+      "model": "MiniMax-H3-Max",
+      "resolution": "480p",
+      "usd_per_unit": 0.05
+    },
+    {
+      "model": "MiniMax-H3-Max-Turbo",
+      "resolution": "768p",
+      "usd_per_unit": 0.04
+    },
+    {
+      "model": "MiniMax-H3-Max-Turbo",
+      "resolution": "480p",
+      "usd_per_unit": 0.025
+    },
+    {
+      "model": "MiniMax-H3-MG",
+      "resolution": "2k",
+      "usd_per_unit": 0.1
+    },
+    {
+      "model": "MiniMax-H3-MG",
+      "resolution": "768p",
+      "usd_per_unit": 0.04
+    },
+    {
+      "model": "MiniMax-H3-NC",
+      "resolution": "768p",
+      "usd_per_unit": 0.03
+    },
+    {
+      "model": "MiniMax-H3-NC",
+      "resolution": "480p",
+      "usd_per_unit": 0.022
+    }
+  ]
+}
