@@ -18,6 +18,7 @@ export const PROBLEMS = Object.freeze({
   'not-found': [404, 'Not found'],
   pinned: [409, 'The job is pinned'],
   'job-busy': [409, 'The job is still running'],
+  'rev-conflict': [409, 'The timeline changed since that revision'],
   'payload-too-large': [413, 'The request body is too large'],
   'unsupported-media-type': [415, 'Unsupported media type'],
   'origin-not-allowed': [403, 'The request Origin is not allowed'],

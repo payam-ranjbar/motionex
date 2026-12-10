@@ -161,19 +161,25 @@ Non-JSON stdout lines and stderr go to the job log. Exit 0 + result = success; o
 bin/mx.mjs                       CLI: serve | healthcheck | tools | contracts | run | job | jobs | cancel | put | get | pin | skill  [P3c]
 src/lib/*.mjs                    shared libs [O]; loudness [W0b], timespec [W0b], static/capture [P10], biquad [P4b],
                                  elevenlabs [P5b], freesound [O], speech [O], strudel-markers [P8], voices [P9], tool-docs [P3d], dsp/kit [P7a],
-                                 http, prices, videogen [O],
+                                 http, prices, videogen, timeline-doc (the timeline format and edit operations) [O],
+                                 timeline-engine (engine slots from tool schemas, the checker, compileRender) [O],
                                  mix/{plan,clips,render} [P6a], mix/master [P6b], mix/dynamics [P14]
 src/registry/                    manifest + contract schemas, Ajv, registry [O]
 contracts/<name>.json            provider contracts (voice.speak, voice.list, sfx.search, sfx.fetch, video.generate) [O]
 src/runner/                      types/context/protocol/node-host [O]; store, refs [W0b]; scheduler [P1a]; service [P1b];
-                                 execute, kill [P2a]; command [P2b]; pins [P3a]; spend (ledger and budgets) [O]
+                                 execute, kill [P2a]; command [P2b]; pins [P3a]; spend (ledger and budgets) [O];
+                                 timelines (the shared, revisioned cut of a project; a project's is kept in
+                                 projects/<id>/timeline.json and read back when edited) [O];
+                                 timeline-render (plan, render records, stages as jobs) [O]
 src/server/                      router [W0b]; app, main [P13a]; routes/{index,health,capabilities,tools} [P13a];
                                  routes/jobs [P13b]; routes/files [P3b]; routes/pins [P3a]; routes/skill [P3d];
-                                 routes/view [P10a]; routes/listen [O]; routes/contracts [O]; routes/spend [O]
+                                 routes/view [P10a]; routes/listen [O]; routes/contracts [O]; routes/spend [O];
+                                 routes/timelines + ui/{edit.html,edit.js,schema-form.js} (the editor page) [O]
 tools/<name>/                    one folder per tool
 presets/{encode,mix,timeline,audio-process}/   named presets (JSON, may carry "description")
 prices/<provider>.json           price tables paid tools reserve from (overridden by MX_PRICES_DIRS) [O]
 lib/browser/motion/              optional browser runtime (runtime.js, adapters.js) [P12b]; GSAP served from node_modules/gsap/dist
+lib/browser/timeline/            compositor.js: draws timeline layers with their look; the editor preview and the render [O]
 lib/sfx/recipes/generic.mjs      built-in SFX recipes [P7b]
 vendor/mucavex/                  vendored Mucavex renderer (AGPL), do not edit
 py/requirements.txt              hashed Python deps (piper-tts, pillow)
@@ -189,7 +195,7 @@ canceled (no), interrupted (yes), out-of-memory (no), provider-error (no), rate-
 invalid-output (no), budget-exceeded (no), internal (no).
 API problems (`problem(code)` -> status): malformed-json 400, invalid-request 422, invalid-input 422, unknown-tool 404,
 tool-unavailable 422, unknown-ref 422, file-not-found 404, path-outside-workspace 422, reserved-path 403, file-locked 409,
-idempotency-key-invalid 400, idempotency-key-reused 422, not-found 404, pinned 409, job-busy 409, payload-too-large 413,
+idempotency-key-invalid 400, idempotency-key-reused 422, not-found 404, pinned 409, job-busy 409, rev-conflict 409, payload-too-large 413,
 unsupported-media-type 415, origin-not-allowed 403, host-not-allowed 403, unauthenticated 401, method-not-allowed 405,
 queue-full 503, not-ready 503, internal 500. Body: RFC 9457 `{type:"urn:motionex:problem:<code>", title, status, detail, request_id, ...}`.
 

@@ -58,6 +58,8 @@ export function loadConfig(env = process.env) {
     host: env.MX_HOST || '127.0.0.1',
     workspace,
     stateDir: path.resolve(env.MX_STATE_DIR || path.join(workspace, '.mx')),
+    // the workspace's projects (one folder each); each has a timeline kept in it. "" turns projects off
+    projectsDir: env.MX_PROJECTS_DIR === '' ? null : path.resolve(workspace, env.MX_PROJECTS_DIR || 'projects'),
     scratchDir: path.resolve(env.MX_SCRATCH_DIR || path.join(os.tmpdir(), 'motionex-scratch')),
     toolsDirs,
     contractsDirs: [
@@ -114,6 +116,7 @@ export function loadConfig(env = process.env) {
     libDirs: {
       motion: path.join(APP_ROOT, 'lib', 'browser', 'motion'),
       gsap: path.join(APP_ROOT, 'node_modules', 'gsap', 'dist'),
+      timeline: path.join(APP_ROOT, 'lib', 'browser', 'timeline'),
     },
   });
 }

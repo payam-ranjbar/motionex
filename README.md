@@ -28,6 +28,7 @@ Five [pi](https://pi.dev) agents (DeepSeek V4.1 Flash) ran in parallel against o
 | Sound | `sfx.search` / `sfx.fetch` contracts: `freesound` (recorded effects with licences, credits and measured attacks, optional); `sfx.synth` (DSP kit + recipes); `audio.mix` (exact-length track/bus mixer, gain automation, per-cue level report; neutral by default; presets) |
 | Analysis | `audio.loudness`, `audio.levels`, `audio.speech-ratio`, `audio.stats`, `audio.silence`, `media.probe`, `media.frames` |
 | Generated video | `video.generate` contract: `minimax` (MiniMax H3), `kling`, `seedance` (BytePlus ModelArk), `openrouter` (many models, one key), `comfyui` (your own ComfyUI server, as an API); prompt, style, camera moves, first and last frames |
+| Timeline | the project's cut as tracks of clips, kept by the service with revisions: agents edit it over the API while the human scrubs, cuts, trims and moves clips at `/edit` and sees every agent change live. Clips, tracks and the render carry the engine's settings (look, page, mix, render), checked against the tools' schemas, and `POST …/render` turns the timeline into the usual jobs ([`timeline.md`](skill/motionex/references/timeline.md)) |
 | Spend | every paid call reserved against the workspace's budgets before it is made (`/v1/spend`, `/v1/spend/budgets`), recorded per project, provider and model ([`docs/spend.md`](docs/spend.md)) |
 | Timing | `timeline.layout` (optional: scenes from voice lines or in beats and bars of the music's grid, a grid report, music markers, time specs) |
 | Delivery | `media.encode` (pad to a new shape, a finishing filter; presets: master, web-720p, fit-size, telegram-video, instagram-reel, vertical-9x16), `media.mux`, `media.concat`, `media.ffmpeg` (escape hatch) |
@@ -46,6 +47,7 @@ curl -s http://127.0.0.1:8095/readyz
 - **Workspaces**: a workspace is a folder of its own that holds a user's settings, the skills an agent follows there and its
   projects. `mx workspace init <folder>` creates one from the template in `skill/workspace/template/`; the
   steps are in `skill/workspace/SKILL.md`. The template decides nothing about the films.
+- **Editor**: open http://127.0.0.1:8095/edit to see the workspace's projects and a project's timeline (kept in the project as `timeline.json`, so using the editor is optional), scrub and play it, and cut, trim and move clips while agents edit the same timeline. Every engine setting of a clip, track or the render is a form built from the tools' schemas; the Render tab shows the jobs and runs them, and the Tools tab runs any tool and places its output on the timeline.
 - **Listening room**: open http://127.0.0.1:8095/listen. It shows recent jobs with players, A/B (`?compare=ref,ref`), and live page previews.
 - **Secrets** are files: copy `compose.local.example.yaml` to `compose.local.yaml` and put the ElevenLabs key in `secrets/elevenlabs_api_key`.
 - **Samples**: Strudel sample banks download into the `motionex-cache` volume on first use (`offline: true` uses only the cache).

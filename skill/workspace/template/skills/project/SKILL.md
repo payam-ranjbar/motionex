@@ -27,6 +27,19 @@ the user wants; each stands on its own.
   analysis tools measure. When a number and the user disagree, the user is right about what they want.
 - Helpers for this project alone live in the project; ones that will serve other projects go in the workspace's `tools/`.
 
+## The project's timeline (optional)
+Every project folder has an editor in the engine, at `<engine>/edit?t=<id>` (the editor's first page lists the
+projects). Its cut, the timeline, is kept in this folder as `timeline.json`: tracks of clips on one time axis, the
+engine settings of each clip, and how the film is rendered. Use it when it helps; nothing requires it.
+- The user can open the editor at any time to watch, scrub, play and cut while you work. What either of you changes
+  shows up for the other at once.
+- You can change the cut through the engine's timeline API, or by editing `timeline.json` like any other file. The
+  engine takes in an edit of the file on its next read. If the file is not a valid timeline, it is not taken in; the
+  engine says why.
+- A render of the timeline runs as ordinary engine jobs (`POST /v1/timelines/<id>/render`).
+- The engine's skill reference `timeline.md` has the format and the API. A change worth remembering goes in
+  `notes.md` as usual; the timeline's own history says who changed what, and when.
+
 ## Resume one
 Read `brief.md`, then `notes.md` from the end backwards until you know: what exists, what the user last said, what is
 open, and what the next step was.

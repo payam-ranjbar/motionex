@@ -92,6 +92,22 @@ suggested fix. Items fixed since are removed from this list; `docs/retro-2026-11
     bracket camera commands, Kling's legacy `camera_control` (JWT API). Each is a provider field to add when a project
     needs it.
 
+## The shared timeline (added 2026-12-03)
+
+16. **Rendering a timeline: what is left.** `POST /v1/timelines/<name>/render` now runs the timeline as jobs (frames
+    per video clip, `picture.render` of the compositor page, `audio.mix`, `media.mux`, optional `media.encode`), and
+    the editor previews with the same compositor. Still open: transitions between clips (a cross-fade is two
+    overlapping clips with fades today, on one track or two), clip speed, a video's sound taken automatically (it must be
+    placed on an audio track), the compositor's CSS blend and filter depend on the capture browser matching the
+    preview browser, the preview hears only gain, pan and fades (fx, buses, automation and the master only in a
+    render), and a render is not cached as a whole (its stages are, where their tools cache).
+17. **Editor gaps.** No redo button (a `revert` to the undone revision does it), no ripple edits, no waveforms or
+    thumbnails on the clips, no proxies for heavy video, keyframes are edited as JSON rather than on the clip, and
+    audio sync is corrected when it drifts past 0.2 s. Every engine setting has a form, but forms for unions
+    (`oneOf`) and arrays of objects are JSON fields.
+18. **Who is editing.** Changes show their author after the fact; there is no live presence ("the agent is working
+    on track v1") and no way for an agent to propose a change the human accepts or rejects.
+
 ## Left open on purpose (owner's decision)
 - Image generation is outside motionex. Studios that use an image model (a local CLI on the host, with the
   user's own login) wrap it themselves: attachments with named roles, the saved path, refusals and retries. A

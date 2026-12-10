@@ -21,9 +21,11 @@ export function register(router, deps) {
       pins: '/v1/pins',
       spend: '/v1/spend',
       prices: '/v1/prices',
+      timelines: '/v1/timelines',
       capabilities: '/v1/capabilities',
       skill: '/v1/skill',
       listen: '/listen',
+      edit: '/edit',
     },
   }));
 }

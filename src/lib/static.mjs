@@ -74,6 +74,86 @@ export function composeHtml(html, { inject = [], globals = {} } = {}) {
   return out;
 }
 
+/** Most bytes of JSON accepted in `mx_vars`. */
+const VARS_MAX = 16384;
+
+/** An error of a page URL's composition parameters, with the HTTP status it deserves. */
+function queryError(status, message) {
+  return Object.assign(new Error(message), { status });
+}
+
+/**
+ * The composition a preview or capture URL asks for, from its query:
+ * - `mx_inject=<path>|<path>`: HTML fragments, in order;
+ * - `mx_globals=NAME:<path>.json,NAME2:<path>.json`: globals read from JSON files;
+ * - `mx_vars=<base64url of a JSON object>`: globals given inline, {NAME: value} (they win over mx_globals).
+ * Paths are workspace-relative. The timeline compositor loads each page clip this way, so a page composes the same
+ * in the editor's preview (the service's /w/) and in a render (the capture server's /w/).
+ * @param {string} workspace absolute workspace root
+ * @param {URLSearchParams} params
+ * @returns {Promise<{inject: string[], globals: Record<string, unknown>}|null>} null when nothing is asked
+ * @throws {Error} with `status` 400 (malformed) or 404 (a file that is not there)
+ */
+export async function queryComposition(workspace, params) {
+  const rawInject = params.get('mx_inject');
+  const rawGlobals = params.get('mx_globals');
+  const rawVars = params.get('mx_vars');
+  if (!rawInject && !rawGlobals && !rawVars) return null;
+  const read = async (rel, what) => {
+    let abs;
+    try {
+      abs = toWorkspacePath(workspace, rel);
+    } catch {
+      throw queryError(404, `${what} "${rel}" is not a workspace file`);
+    }
+    try {
+      return await readFile(abs, 'utf8');
+    } catch {
+      throw queryError(404, `${what} "${rel}" cannot be read`);
+    }
+  };
+  const inject = [];
+  for (const rel of (rawInject ?? '')
+    .split('|')
+    .map((x) => x.trim())
+    .filter(Boolean))
+    inject.push(await read(rel, 'inject fragment'));
+  const globals = {};
+  for (const part of (rawGlobals ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)) {
+    const at = part.indexOf(':');
+    if (at <= 0 || at === part.length - 1)
+      throw queryError(400, `mx_globals entry "${part}" must be NAME:<workspace path>.json`);
+    const name = part.slice(0, at).trim();
+    if (!GLOBAL_NAME.test(name)) throw queryError(400, `mx_globals name "${name}" is not a JavaScript name`);
+    const text = await read(part.slice(at + 1).trim(), 'global');
+    try {
+      globals[name] = JSON.parse(text);
+    } catch (e) {
+      throw queryError(400, `mx_globals "${name}": ${e.message}`);
+    }
+  }
+  if (rawVars) {
+    let vars;
+    try {
+      const json = Buffer.from(rawVars, 'base64url').toString('utf8');
+      if (json.length > VARS_MAX) throw new Error(`more than ${VARS_MAX} bytes`);
+      vars = JSON.parse(json);
+    } catch (e) {
+      throw queryError(400, `mx_vars must be base64url JSON of an object: ${e.message}`);
+    }
+    if (vars === null || typeof vars !== 'object' || Array.isArray(vars))
+      throw queryError(400, 'mx_vars must be base64url JSON of an object {NAME: value}');
+    for (const [name, value] of Object.entries(vars)) {
+      if (!GLOBAL_NAME.test(name)) throw queryError(400, `mx_vars name "${name}" is not a JavaScript name`);
+      globals[name] = value;
+    }
+  }
+  return { inject, globals };
+}
+
 /** A short text response (404s, server-side composition errors). */
 function sendText(req, res, status, text) {
   const body = Buffer.from(String(text), 'utf8');
@@ -134,8 +214,8 @@ export async function startStaticServer({ root, libDirs = {}, compose = null, of
   /** @type {Set<string>} */
   const loaded = new Set();
 
-  /** Serve one workspace path (composed when it is the compose page). */
-  async function serveWorkspace(req, res, rel) {
+  /** Serve one workspace path (composed when it is the compose page, or when its query asks for composition). */
+  async function serveWorkspace(req, res, rel, params) {
     let abs;
     try {
       abs = toWorkspacePath(workspace, rel);
@@ -168,6 +248,15 @@ export async function startStaticServer({ root, libDirs = {}, compose = null, of
       return notFound(req, res);
     }
     loaded.add(relFromWorkspace(workspace, abs));
+    if (/\.html?$/i.test(abs) && params) {
+      let asked;
+      try {
+        asked = await queryComposition(workspace, params);
+      } catch (e) {
+        return sendText(req, res, e.status ?? 500, e.message);
+      }
+      if (asked) return sendHtml(req, res, composeHtml(await readFile(abs, 'utf8'), asked));
+    }
     try {
       await streamFile(req, res, abs, { headers: NO_STORE });
     } catch {
@@ -201,16 +290,17 @@ export async function startStaticServer({ root, libDirs = {}, compose = null, of
 
   async function handle(req, res) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return notFound(req, res);
-    let pathname;
+    let url;
     try {
-      pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+      url = new URL(req.url ?? '/', 'http://127.0.0.1');
     } catch {
       return notFound(req, res);
     }
+    const pathname = url.pathname;
     if (pathname.startsWith('/w/')) {
       const rel = decodePath(pathname.slice('/w/'.length));
       if (rel === null) return notFound(req, res);
-      return serveWorkspace(req, res, rel);
+      return serveWorkspace(req, res, rel, url.searchParams);
     }
     if (pathname.startsWith('/_mx/lib/')) return serveLib(req, res, pathname.slice('/_mx/lib/'.length));
     return notFound(req, res);

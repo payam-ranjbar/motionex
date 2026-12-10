@@ -51,7 +51,7 @@ Use this skill when the user asks for a new workspace ("mint a workspace", "set 
 | `AGENTS.md`, `CLAUDE.md` | How to work here, for any agent; `CLAUDE.md` only points at `AGENTS.md` |
 | `skills/workspace/SKILL.md` | Keeping the workspace: reading and changing settings, adding skills and tools, the engine |
 | `skills/project/SKILL.md` | Starting, resuming and handing over a project |
-| `projects/` | One folder per project; `_template/` is an empty one; `README.md` lists them |
+| `projects/` | One folder per project; `_template/` is an empty one; `README.md` lists them. Each project has an editor in the engine (`/edit`), and its cut can be kept in the folder as `timeline.json`; using it is optional |
 | `tools/` | Helpers the agent writes for this workspace |
 | `CHANGES.md` | What changed in the workspace, when and why |
 

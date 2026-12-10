@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../../src/lib/config.mjs';
-import { composeHtml, startStaticServer } from '../../src/lib/static.mjs';
+import { composeHtml, queryComposition, startStaticServer } from '../../src/lib/static.mjs';
 import { createRouter } from '../../src/server/router.mjs';
 import { register as registerView } from '../../src/server/routes/view.mjs';
 import { writeFixture } from '../helpers/fixtures.mjs';
@@ -254,4 +254,37 @@ test('page fixtures: every page exists and follows the capture contract', async 
   const webgl = await readFile(new URL('webgl.html', PAGES), 'utf8');
   assert.match(webgl, /preserveDrawingBuffer: true/);
   assert.match(webgl, /getContext\('webgl2'/);
+});
+
+test('queryComposition: a page URL asks for fragments, JSON-file globals and inline vars (capture and preview alike)', async (t) => {
+  const ws = await mkTmp();
+  t.after(() => rmTmp(ws));
+  await mkdir(path.join(ws, 'p'), { recursive: true });
+  await writeFile(path.join(ws, 'p', 'scene.html'), PAGE);
+  await writeFile(path.join(ws, 'p', 'data.json'), '{"n": 1}');
+  await writeFile(path.join(ws, 'p', 'frag.html'), '<i id="frag"></i>');
+  const vars = Buffer.from(JSON.stringify({ LABEL: 'hi </script>', n: 2 })).toString('base64url');
+  const q = new URLSearchParams(`mx_globals=DATA:p/data.json,n:p/data.json&mx_inject=p/frag.html&mx_vars=${vars}`);
+  const got = await queryComposition(ws, q);
+  assert.deepEqual(got.globals, { DATA: { n: 1 }, n: 2, LABEL: 'hi </script>' }, 'vars win over globals');
+  assert.deepEqual(got.inject, ['<i id="frag"></i>']);
+  assert.equal(await queryComposition(ws, new URLSearchParams('preview')), null);
+  await assert.rejects(queryComposition(ws, new URLSearchParams('mx_vars=bm90IGpzb24')), (e) => e.status === 400);
+  await assert.rejects(queryComposition(ws, new URLSearchParams('mx_globals=A:p/none.json')), (e) => e.status === 404);
+  await assert.rejects(queryComposition(ws, new URLSearchParams('mx_globals=A:../x.json')), (e) => e.status === 404);
+
+  // the capture server composes any page that asks, not only the captured one
+  const server = await startStaticServer({ root: ws });
+  t.after(() => server.close());
+  const body = await new Promise((resolve, reject) => {
+    http
+      .get(`${server.origin}/w/p/scene.html?mx_vars=${vars}&mx_inject=p/frag.html`, (res) => {
+        let s = '';
+        res.on('data', (c) => (s += c));
+        res.on('end', () => resolve(s));
+      })
+      .on('error', reject);
+  });
+  assert.ok(body.includes('window.LABEL = "hi <\\/script>"'), 'vars are written as globals, escaped');
+  assert.match(body, /<i id="frag"><\/i>/);
 });

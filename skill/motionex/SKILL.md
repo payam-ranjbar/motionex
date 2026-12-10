@@ -60,7 +60,7 @@ You measure; the human listens. After each audio change:
 3. ask ONE specific question ("Is the music too loud under the last line?");
 4. make one or two changes per round.
 
-Your "ears" are `audio.loudness`, `audio.levels`, `audio.speech-ratio`, `audio.stats` and `audio.silence`. The human is at `$MX/listen`, the listening room: recent jobs with players, one file with `?ref=<ref>`, A/B with `?compare=<ref>,<ref>`, and a scrubbable live preview with `?page=<workspace .html>&audio=<ref>&timeline=<ref>`. Any workspace file also opens directly at `$MX/w/<path>`. When the numbers and the human disagree, the human wins.
+Your "ears" are `audio.loudness`, `audio.levels`, `audio.speech-ratio`, `audio.stats` and `audio.silence`. The human is at `$MX/listen`, the listening room: recent jobs with players, one file with `?ref=<ref>`, A/B with `?compare=<ref>,<ref>`, and a scrubbable live preview with `?page=<workspace .html>&audio=<ref>&timeline=<ref>`. Any workspace file also opens directly at `$MX/w/<path>`, and a shared timeline at `$MX/edit?t=<name>`. When the numbers and the human disagree, the human wins.
 
 The same holds for the look: when the human names a reference look, compare your frames with frames of it, side by side and measured, rather than with your own description of it (`references/grade.md`, "Matching a named look").
 
@@ -90,6 +90,20 @@ Every step is replaceable. A music-only piece, a silent loop, a title card or a 
   nothing. Send `"project": "<id>"` on every job so spending is counted per project, and read `GET $MX/v1/spend`
   for the report. Price a batch from `GET $MX/v1/prices` and tell the human the total before submitting it.
 
+## A timeline the human edits with you
+When a human wants to see and shape the cut while you work, keep it as a **timeline** in the service
+(`references/timeline.md`): tracks of clips (pages, videos, stills, placeholders, sound) on one time axis.
+- **Create it:** `PUT $MX/v1/timelines/<name>`. **Change it:** `POST $MX/v1/timelines/<name>/ops` with small batches
+  (`split_clip`, `update_clip`, `add_clip`, ...). Sign each batch with `author` and a `note`.
+- **The human sees it live** at `$MX/edit?t=<name>`. They can also scrub, cut, trim, move and lock tracks there.
+- **Wait for their changes** with `GET $MX/v1/timelines/<name>?since=<rev>&wait=60`. A locked track is theirs.
+- **Engine settings live on it**: a clip's `look` (fit, opacity, position, fades, keyframes), a page's `page` (vars,
+  globals), a sound's `mix` (pan, fades, onset, fx), a track's `mix`, and the timeline's `render` (picture, mix, mux,
+  delivery). They are the tools' own fields; `GET $MX/v1/timelines/_schema` lists them, and the editor shows them as
+  forms.
+- **Render it**: `POST $MX/v1/timelines/<name>/plan` shows the jobs, `POST …/render` runs them and the film is the
+  record's `output.ref`. A section (`from_s`, `to_s`) or a draft override renders faster.
+
 ## Time and cost (rough)
 - **Picture**: the container has no GPU. A 22 s 1080p30 canvas page took about 2 minutes with 6 workers (≈5 s of render per second of video); a 30 s 1080×1920 page with five large images, canvas filters and particles took about 4.5 minutes with 4 workers (≈9 s per second). Simple DOM/SVG pages are faster; heavy blur, filters and WebGL slower. Iterate with stills, a 960×540 draft or a `from_s`/`to_s` section, and render the full 1080p once.
 - **Music**: a 60–90 s score takes 3–12 minutes to render. Run it while you work on picture.
@@ -112,6 +126,7 @@ Every step is replaceable. A music-only piece, a silent loop, a title card or a 
 ## References
 - `references/api.md`: endpoints, job lifecycle, refs, pins, files, errors, and curl and CLI recipes.
 - `references/tools.md`: every tool, with fields, defaults and examples (generated live).
+- `references/timeline.md`: the shared timeline: the document, edit operations, revisions and conflicts, the editor page, working alongside the human.
 - `references/video.md`: generated video (`video.generate` and its providers), previews and finals, budgets and spend, ComfyUI workflows.
 - `references/picture.md`: the `__motion` contract, the optional Motion runtime and GSAP, adapters, stills review, fonts, lip sync, "juice".
 - `references/voice.md`: providers (`voice.speak`, `voice.list`), voices, speed, IPA and pronunciation, character fx, ElevenLabs direction.

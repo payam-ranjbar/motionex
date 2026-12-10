@@ -85,8 +85,24 @@ curl -s -X DELETE $MX/v1/pins/teaser/voice/intro
 
 ## Preview in a browser
 - `GET /w/{path}` serves workspace files over http, so a human can open `http://127.0.0.1:8095/w/films/a/scene.html`.
+  A page can be composed from its URL, the same way in a browser and in a capture: `mx_globals=NAME:path,…` (a JSON
+  file as `window.NAME`), `mx_inject=path|path` (HTML fragments) and `mx_vars=<base64url of a JSON object>` (each key
+  as a global; vars win over globals).
 - `GET /_mx/lib/motion/runtime.js`, `/_mx/lib/motion/adapters.js` and `/_mx/lib/gsap/gsap.min.js` are the optional libraries. GSAP's plugins are under `/_mx/lib/gsap/`.
 - `GET /listen` is the listening room for the human: `?ref=<ref>` (one file), `?compare=<ref>,<ref>` (A/B), `?page=<path>&audio=<ref>&timeline=<ref>` (live preview).
+
+## Timelines (the cut the human and you edit together)
+- `PUT /v1/timelines/<name>` creates one, `GET` reads it (`?since=<rev>&wait=<s>` waits for the next change),
+  `POST /v1/timelines/<name>/ops` applies a batch of edits, `/undo` and `/revert {to_rev}` go back, `/history` lists
+  who changed what, `/events` streams changes. A stale `base_rev` answers 409 `rev-conflict`.
+- Clips, tracks and the timeline carry engine settings (`look`, `page`, `mix`, `render`), checked against the tools'
+  own schemas; `GET /v1/timelines/_schema` lists them. Edit them with `merge` (a JSON merge patch) in an op.
+- `POST /v1/timelines/<name>/plan` lists the jobs a render would run; `POST …/render` runs them (202, with the render's
+  record); `GET …/renders`, `GET …/renders/<id>` and `POST …/renders/<id>/cancel` follow them.
+- `GET /edit?t=<name>` is the editor page for the human; `/edit` lists the projects and timelines. The format,
+  settings and operations are in `timeline.md`.
+- `GET /v1/projects`: the workspace's projects (the folders of `projects/`), each with its timeline. A project's
+  timeline is named like its folder and kept in it as `timeline.json`; an edit of that file is taken in as a change.
 
 ## mx CLI
 ```

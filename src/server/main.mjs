@@ -4,6 +4,7 @@
 import { mkdir } from 'node:fs/promises';
 import http from 'node:http';
 import { loadConfig } from '../lib/config.mjs';
+import { createEngineChecker } from '../lib/timeline-engine.mjs';
 import { loadRegistry } from '../registry/registry.mjs';
 import { createExecutor } from '../runner/execute.mjs';
 import { createPinStore } from '../runner/pins.mjs';
@@ -11,6 +12,8 @@ import { Scheduler } from '../runner/scheduler.mjs';
 import { createJobService } from '../runner/service.mjs';
 import { createSpend } from '../runner/spend.mjs';
 import { JobStore } from '../runner/store.mjs';
+import { createTimelineRenders } from '../runner/timeline-render.mjs';
+import { createTimelines } from '../runner/timelines.mjs';
 import { createApp } from './app.mjs';
 
 /** Exit code for "another motionex already owns this state dir" (EX_CONFIG, sysexits.h). */
@@ -67,11 +70,20 @@ export async function serve(config = loadConfig(), { listen = true } = {}) {
     });
     const spend = createSpend({ stateDir: config.stateDir, requireBudget: config.spendRequireBudget });
     await spend.open();
+    const engineCheck = createEngineChecker(registry);
+    const timelines = createTimelines({
+      stateDir: config.stateDir,
+      engine: engineCheck,
+      projectsDir: config.projectsDir,
+      workspace: config.workspace,
+    });
+    await timelines.open();
     const service = createJobService({ config, registry, store, pins, executor, scheduler, spend });
+    const renders = createTimelineRenders({ config, service, store, pins, timelines, checker: engineCheck });
 
     service.recover(queued);
 
-    Object.assign(deps, { registry, pins, executor, scheduler, service, spend });
+    Object.assign(deps, { registry, pins, executor, scheduler, service, spend, timelines, renders });
     state = { ready: true, reasons: [] };
   } catch (err) {
     // A half-built service must not keep the single-writer lock or a listening socket alive.
@@ -104,6 +116,7 @@ export async function serve(config = loadConfig(), { listen = true } = {}) {
       await deps.service.drain();
       server.closeAllConnections?.();
       await closed.catch(() => {});
+      deps.timelines?.close?.();
       await store.close();
       for (const [signal, onSignal] of signalHandlers) process.off(signal, onSignal);
       signalHandlers.clear();
