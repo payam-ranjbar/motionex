@@ -53,7 +53,7 @@ await check('piper', async () => {
     'v = PiperVoice.load(sys.argv[1])',
     'with wave.open(sys.argv[2], "wb") as w:',
     '    v.synthesize_wav("My name is [[ʃˈɒpˌuːə.]]", w, syn_config=SynthesisConfig(length_scale=1.1))',
-    'print(v.phonemize("Shapur"))',
+    'print(v.phonemize("Shanghai"))',
   ].join('\n');
   const r = spawnSync(config.python, ['-c', py, voice, out], {
     encoding: 'utf8',

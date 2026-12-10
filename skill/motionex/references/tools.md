@@ -2270,7 +2270,7 @@ class: light · deterministic: yes · cache: auto · version 1.0.0
 {
   "voice": "en_US-john-medium",
   "texts": [
-    "Shapur",
+    "Shanghai",
     "Hello there."
   ]
 }

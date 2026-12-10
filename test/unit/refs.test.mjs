@@ -31,13 +31,13 @@ test('parseRef: paths, jobs and pins', () => {
     jobId: JOB_A,
     output: 'stems/dialogue.wav',
   });
-  assert.deepEqual(parseRef('pin:shapur/voice/who-0#take.wav'), {
+  assert.deepEqual(parseRef('pin:film/voice/who-0#take.wav'), {
     kind: 'pin',
-    name: 'shapur/voice/who-0',
+    name: 'film/voice/who-0',
     output: 'take.wav',
   });
   assert.deepEqual(parseRef('pin:theme'), { kind: 'pin', name: 'theme', output: null });
-  assert.ok(PIN_NAME.test('shapur/voice/who-0'));
+  assert.ok(PIN_NAME.test('film/voice/who-0'));
   assert.ok(!PIN_NAME.test('Bad'));
   for (const bad of ['job:x/y', `job:${JOB_A}`, 'pin:Bad#x', 'pin:a#b#c', 'pin:', 'job:']) {
     assert.throws(

@@ -123,7 +123,7 @@ test('media.concat: copy and reencode join two one-second parts', needs('ffmpeg'
   }
 });
 
-// Found by an ON THE ONE episode agent: frames asked for 8–13 s on a 5 s draft died with an mjpeg encoder error.
+// Found by an agent making a short film: frames asked for 8–13 s on a 5 s draft died with an mjpeg encoder error.
 test('media.frames: times past the end are rejected with a plain message', needs('ffmpeg', 'ffprobe'), async () => {
   const ws = await mkTmp();
   try {
@@ -158,7 +158,7 @@ test('media.frames: times past the end are rejected with a plain message', needs
   }
 });
 
-// Found by an ON THE ONE agent: muxing a 3 ms shorter mix onto a copied video with -shortest dropped 3 frames.
+// Found by an agent making a short film: muxing a 3 ms shorter mix onto a copied video with -shortest dropped 3 frames.
 test(
   'media.mux: by default the file keeps every video frame (audio padded/trimmed to the video)',
   needs('ffmpeg', 'ffprobe'),

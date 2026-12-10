@@ -109,21 +109,21 @@ test('pin names with slashes round-trip over HTTP', async () => {
   await withServer(async ({ ws, base }) => {
     await writeFixture(ws, 'films/a.txt', { text: 'x' });
 
-    const put = await putJson(`${base}/v1/pins/shapur/voice/who-0`, { ref: 'films/a.txt' });
+    const put = await putJson(`${base}/v1/pins/film/voice/who-0`, { ref: 'films/a.txt' });
     assert.equal(put.status, 200);
-    assert.equal((await put.json()).name, 'shapur/voice/who-0');
+    assert.equal((await put.json()).name, 'film/voice/who-0');
 
-    const got = await fetch(`${base}/v1/pins/shapur/voice/who-0`);
+    const got = await fetch(`${base}/v1/pins/film/voice/who-0`);
     assert.equal(got.status, 200);
-    assert.equal((await got.json()).name, 'shapur/voice/who-0');
+    assert.equal((await got.json()).name, 'film/voice/who-0');
 
     const list = await fetch(`${base}/v1/pins`);
     assert.deepEqual(
       (await list.json()).pins.map((p) => p.name),
-      ['shapur/voice/who-0'],
+      ['film/voice/who-0'],
     );
 
-    const del = await fetch(`${base}/v1/pins/shapur/voice/who-0`, { method: 'DELETE' });
+    const del = await fetch(`${base}/v1/pins/film/voice/who-0`, { method: 'DELETE' });
     assert.equal(del.status, 204);
   });
 });

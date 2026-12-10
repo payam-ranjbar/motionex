@@ -191,13 +191,13 @@ test(
   },
 );
 
-test('voice.phonemize: "Shapur" with john is IPA and survives as UTF-8', needs('python', 'piper-voice'), async () => {
+test('voice.phonemize: "Shanghai" with john is IPA and survives as UTF-8', needs('python', 'piper-voice'), async () => {
   const ws = await mkTmp();
   try {
-    const { result } = await runTool('voice.phonemize', { voice: JOHN, texts: ['Shapur'] }, { workspace: ws });
+    const { result } = await runTool('voice.phonemize', { voice: JOHN, texts: ['Shanghai'] }, { workspace: ws });
     assert.equal(result.results.length, 1);
     const [entry] = result.results;
-    assert.equal(entry.text, 'Shapur');
+    assert.equal(entry.text, 'Shanghai');
     assert.ok(entry.sentences.length >= 1);
     assert.ok(entry.ipa.includes('ʃ'), `ipa ${JSON.stringify(entry.ipa)} has no ʃ`);
     assert.equal(entry.ipa, entry.sentences.join(' '));

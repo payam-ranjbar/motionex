@@ -63,7 +63,7 @@
   "examples": [
     {
       "title": "Two short texts with the John voice",
-      "input": { "voice": "en_US-john-medium", "texts": ["Shapur", "Hello there."] },
+      "input": { "voice": "en_US-john-medium", "texts": ["Shanghai", "Hello there."] },
       "fixtures": {}
     },
     {

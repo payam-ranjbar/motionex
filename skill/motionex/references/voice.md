@@ -30,8 +30,8 @@ Extra voices can be mounted at `/voices`. Avoid `ryan` and `lessac` for commerci
 **Piper is non-deterministic.** Two runs never sound the same. Generate 2–3 takes of important lines, let the human pick, and PIN the pick.
 
 ## Pronunciation
-1. Check first: `voice.phonemize {voice, texts: ["Shapur", "Contavex"]}` shows the IPA Piper will speak.
-2. Respelling sometimes works ("Contavex" became "Kontavvex"), and captions keep the real spelling if you put the respelling only in the voice text.
+1. Check first: `voice.phonemize {voice, texts: ["Siobhan", "Nguyen"]}` shows the IPA Piper will speak.
+2. Respelling sometimes works (write "Shiv-awn" for "Siobhan", for example), and captions keep the real spelling if you put the respelling only in the voice text.
 3. Respelling can backfire. With `john`, "Shah" turned into "sharp": the British phoneme /ɑː/ read by an American speaker comes out as "ar". **Raw IPA is the reliable fix**: put phonemes in double brackets inside the text, as in `"My name is [[ʃˈɒpˌuːə.]]"`. The final punctuation must be INSIDE the brackets.
 4. Render 2–3 takes of a hard name and keep them all. `audio.levels` or your own analysis can compare them, but the human's ear decides.
 
