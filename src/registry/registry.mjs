@@ -62,10 +62,15 @@ export function clearRequirementCache() {
   binCache.clear();
 }
 
+/** File names that are scripts (what `loose()` lists). */
+const LOOSE_SCRIPT = /\.(py|mjs|cjs|js|ts|sh|bash|ps1|rb|pl|lua|r)$/i;
+
 export class Registry {
-  /** @param {{dirs: {path: string, origin: 'builtin'|'extension'}[], config: import('../runner/types.mjs').Config}} opts */
-  constructor({ dirs, config }) {
+  /** @param {{dirs: {path: string, origin: 'builtin'|'extension'}[], config: import('../runner/types.mjs').Config,
+   *   workspaceTools?: boolean}} opts  workspaceTools: also scan the workspace's and its projects' tools folders */
+  constructor({ dirs, config, workspaceTools = false }) {
     this.dirs = dirs;
+    this.workspaceTools = workspaceTools;
     this.config = config;
     this.ajv = createAjv();
     this.manifestValidator = createAjv().compile(MANIFEST_SCHEMA);
@@ -188,6 +193,65 @@ export class Registry {
     return errors;
   }
 
+  /** Every folder that may hold tool folders now: the configured ones, then the workspace's own (`tools/`), then
+   * each project's (`projects/<id>/tools/`). The last two are read again on every scan, so a new project is seen. */
+  #roots() {
+    const roots = [...this.dirs];
+    const wsTools = this.workspaceTools ? this.config.workspaceToolsDir : null;
+    if (!wsTools) return roots;
+    roots.push({ path: wsTools, origin: 'workspace' });
+    const projects = this.config.projectsDir;
+    if (projects && existsSync(projects)) {
+      for (const d of readdirSync(projects, { withFileTypes: true })) {
+        if (!d.isDirectory() || /^[._]/.test(d.name)) continue;
+        roots.push({ path: path.join(projects, d.name, path.basename(wsTools)), origin: 'project' });
+      }
+    }
+    return roots;
+  }
+
+  /**
+   * Scripts in the workspace's and its projects' tools folders that are not tools: files beside the tool folders,
+   * and files of sub-folders that hold no tool.json. They run outside the engine, so nothing lists, caches or
+   * shares them; each is a candidate for `mx tool new`.
+   * @returns {string[]} paths relative to the workspace, at most 500
+   */
+  loose() {
+    const out = [];
+    const rel = (abs) => path.relative(this.config.workspace, abs).split(path.sep).join('/');
+    const scan = (dir, depth) => {
+      let entries;
+      try {
+        entries = readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const e of entries) {
+        if (out.length >= 500 || e.name.startsWith('.') || e.name === 'node_modules' || e.name === '__pycache__')
+          continue;
+        const abs = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          if (!existsSync(path.join(abs, 'tool.json')) && depth < 3) scan(abs, depth + 1);
+        } else if (LOOSE_SCRIPT.test(e.name)) out.push(rel(abs));
+      }
+    };
+    for (const root of this.#roots()) if (root.origin === 'workspace' || root.origin === 'project') scan(root.path, 0);
+    return out.sort();
+  }
+
+  /**
+   * Read one tool's folder again (its manifest, its schema, its hash), so a tool a workspace is still writing runs
+   * as it is on disk now. Built-in tools are left as they are. Returns the entry, or null for an unknown name.
+   * @throws {Error & {errors: string[]}} when the folder no longer holds a valid tool
+   */
+  async refresh(name) {
+    const prev = this.tools.get(name);
+    if (!prev || prev.origin === 'builtin') return prev ?? null;
+    const entry = await this.#load(prev.dir, prev.origin, await runtimeHash());
+    this.tools.set(name, entry);
+    return entry;
+  }
+
   /** Re-scan every tools folder. @returns {Promise<{loaded: number, invalid: {dir: string, errors: string[]}[]}>} */
   async reload() {
     const tools = new Map();
@@ -195,7 +259,7 @@ export class Registry {
     this.ajv = createAjv();
     const contracts = this.#loadContracts(invalid);
     const runtime = await runtimeHash();
-    for (const { path: root, origin } of this.dirs) {
+    for (const { path: root, origin } of this.#roots()) {
       if (!existsSync(root)) continue;
       for (const d of readdirSync(root, { withFileTypes: true })) {
         if (!d.isDirectory() || !existsSync(path.join(root, d.name, 'tool.json'))) continue;
@@ -203,7 +267,7 @@ export class Registry {
         try {
           const entry = await this.#load(dir, origin, runtime);
           const prev = tools.get(entry.name);
-          if (prev && !(origin === 'extension' && this.config.allowOverride)) {
+          if (prev && !(origin !== 'builtin' && this.config.allowOverride)) {
             invalid.push({
               dir,
               errors: [
@@ -454,10 +518,12 @@ export class Registry {
 
 /**
  * @param {{dirs?: {path: string, origin: 'builtin'|'extension'}[], config: import('../runner/types.mjs').Config}} opts
+ *   dirs: only these folders; omit for the configured folders plus the workspace's and its projects' tools
  * @returns {Promise<Registry>}
  */
 export async function loadRegistry({ dirs, config }) {
-  const reg = new Registry({ dirs: dirs ?? config.toolsDirs, config });
+  // Explicit dirs (tests, validate-tools) are the whole list; otherwise the workspace's own tools are scanned too.
+  const reg = new Registry({ dirs: dirs ?? config.toolsDirs, config, workspaceTools: dirs === undefined });
   await reg.reload();
   return reg;
 }

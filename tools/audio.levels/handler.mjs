@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { decodeAudio } from '../../src/lib/audio-io.mjs';
 import { ToolError } from '../../src/lib/errors.mjs';
 import { kWeight, windowLufs } from '../../src/lib/loudness.mjs';
-import { resolveTime } from '../../src/lib/timespec.mjs';
+import { resolveTime, withTempo } from '../../src/lib/timespec.mjs';
 import { framesOf } from '../../src/lib/wav.mjs';
 
 const r2 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 100) / 100);
@@ -55,7 +55,7 @@ export default async function run(input, ctx) {
   const sr = audio.sampleRate;
   const frames = framesOf(audio);
   const duration = frames / sr;
-  const timeline = await readTimeline(input.timeline);
+  const timeline = withTempo(await readTimeline(input.timeline), input.tempo);
 
   /** @type {{name?: string, from: number, to: number}[]} */
   let windows;

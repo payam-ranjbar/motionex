@@ -17,6 +17,8 @@ export function register(router, deps) {
       tools: '/v1/tools',
       contracts: '/v1/contracts',
       jobs: '/v1/jobs',
+      flows: '/v1/flows',
+      gaps: '/v1/gaps',
       files: '/v1/files',
       pins: '/v1/pins',
       spend: '/v1/spend',

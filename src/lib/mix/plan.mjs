@@ -5,7 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import { ToolError } from '../errors.mjs';
 import { deepMerge } from '../presets.mjs';
-import { resolveTime } from '../timespec.mjs';
+import { resolveTime, withTempo } from '../timespec.mjs';
 import { resolveAutomation } from './automation.mjs';
 import { resolveCues } from './cues.mjs';
 
@@ -222,7 +222,8 @@ export function computeN(plan, clipFrames) {
 export async function buildPlan(input, { signal } = {}) {
   const sampleRate = input.sample_rate ?? 48000;
   const channels = input.channels ?? 2;
-  const timeline = input.timeline ? await loadTimeline(input.timeline, { signal }) : null;
+  const timeline =
+    withTempo(input.timeline ? await loadTimeline(input.timeline, { signal }) : null, input.tempo) ?? null;
   const warnings = [];
   const tracks = resolveAutomation(
     resolveClipTimes(applyTrackDefaults(input.tracks, input.track_defaults ?? {}), timeline, sampleRate, warnings),

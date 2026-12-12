@@ -5,6 +5,7 @@
 //
 // Only workspace-path refs are supported here (no job:/pin:). Errors are thrown as ToolError with .type.
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +16,11 @@ import { toWorkspacePath } from '../../src/lib/paths.mjs';
 import { getPointer, setPointer } from '../../src/registry/ajv.mjs';
 import { loadRegistry } from '../../src/registry/registry.mjs';
 import { commandEnv, interpolateCommand, parseProtocolLine, writeRequestFile } from '../../src/runner/protocol.mjs';
+import { expandRefSets } from '../../src/runner/refs.mjs';
 import { createSpend } from '../../src/runner/spend.mjs';
+
+/** A job store and a pin list with nothing in them: the harness resolves workspace paths only. */
+const NO_STORE = { get: () => undefined };
 
 const NODE_HOST = fileURLToPath(new URL('../../src/runner/node-host.mjs', import.meta.url));
 const registries = new Map();
@@ -27,7 +32,9 @@ export function testConfig(workspace, extraEnv = {}) {
 
 /** Cached registry per tools-dirs + workspace. */
 export async function getRegistry(config) {
-  const key = JSON.stringify([config.toolsDirs, config.secretsDir, config.presetsDirs]);
+  // A workspace with tools of its own gets its own registry; the others share one.
+  const own = config.workspaceToolsDir && existsSync(config.workspaceToolsDir) ? config.workspace : null;
+  const key = JSON.stringify([config.toolsDirs, config.secretsDir, config.presetsDirs, own]);
   if (!registries.has(key)) registries.set(key, await loadRegistry({ config }));
   return registries.get(key);
 }
@@ -66,6 +73,8 @@ export async function runTool(
     throw new Error(bad ? `tool ${name} is invalid: ${bad.errors.join('; ')}` : `no tool "${name}"`);
   }
   if (!entry.available) throw new Error(`tool ${name} is unavailable: ${entry.unavailableReason}`);
+  // Ref sets, as the service expands them (workspace patterns only: the harness has no job store).
+  input = await expandRefSets(input, entry.manifest.input_schema, { workspace, store: NO_STORE, pins: NO_STORE });
   const v = registry.validate(name, input);
   if (!v.ok)
     throw new ToolError('invalid-input', v.errors.map((e) => `${e.field} ${e.message}`).join('; '), {

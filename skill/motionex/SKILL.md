@@ -43,7 +43,22 @@ Any input field that takes a file accepts:
 - `job:<id>/<output>`: an output of an earlier job, for example `job:job_01…/intro.wav`;
 - `pin:<name>` or `pin:<name>#<output>`: a pinned take or render.
 
+Where a tool takes a *list* of files, an item may be a set: a glob (`stills/*.png`), a whole job (`job:<id>`,
+`job:<id>/frame-*.png`) or a pin of one. Where a tool takes a time, it takes seconds or `bar:8`, `beat:12.5`,
+`bar:8-1b`, `marker:<id>`, `clip:<id>.end` with a `tempo` or a timeline (`references/api.md`, "Times").
+
 Outputs are **immutable**: a new run never overwrites an old one. Deterministic tools (mix, music, encode, analysis) are **cached**: re-submitting the same input with the same file contents returns the earlier result at once, with `cached_from` set. So re-running a whole chain only redoes what changed. Pass `"cache": "off"` to force a fresh run.
+
+## Chains, and tools of your own
+- **Find before you write.** `mx tools --find "<what you want to do>"` (`GET $MX/v1/tools?q=…`) ranks the tools
+  against plain words. Much of what looks like a helper script is one tool call: `image.cutout` (key a background,
+  split a sheet), `media.motion` (still stretches, jumps, what happens on each beat), `media.ffmpeg` (any filter).
+- **Several jobs in a row are a flow**, one JSON file: a step's input uses an earlier step's outputs
+  (`"${song/music.wav}"`), results (`"${probe.result.duration_s}"`) or a list (`"each"`), and the service runs the
+  steps in order, side by side where it can. `mx flow run flow.json --wait` (`references/api.md`, "Flows").
+- **What no tool does becomes a tool**, not a loose script: `mx tool new image.outline` writes a working starter
+  in the workspace's `tools/`, where the engine finds it by itself. Leave a note of what was missing with
+  `mx gap "<what was needed>"` (`references/extending.md`).
 
 ## Keep what the human liked
 - **Pin approved work**: `mx pin voice/intro job:<id>/intro.wav`, or `PUT $MX/v1/pins/voice/intro` with `{"ref": "...", "note": "user: love the pause"}`.

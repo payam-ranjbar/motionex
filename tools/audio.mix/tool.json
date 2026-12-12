@@ -1,6 +1,6 @@
 {
   "name": "audio.mix",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "title": "Mix (tracks, buses, pan)",
   "summary": "Declarative track/bus mixer: places clips sample-accurately on tracks, sums them to an exact length, optional per-track fx, gain automation, level, sidechain and master stage, and an optional per-cue level table. Plain float sum by default.",
   "description": "Sums audio clips on named tracks to an exact length. Processing order: (1) track_defaults are merged under each track with the same name; (2) every clip's `at` or `land_at` and every automation point's `at` is resolved (seconds or a timespec against `timeline`), and a clip placed with `land_at` gets its real start, read offset and length; (3) each distinct (src, offset_s, duration_s, fx) is decoded once; (4) optional per-clip leveling; (5) per clip gain, linear fades, the pan law, then mix at its sample position; (6) track fx; (7) track gain_db; (8) optional track `automation` (a gain curve in dB, ramped linearly between its points); (9) optional track `level` (measured after the automation); (10) optional sidechains; (11) mute; (12) bus fx and gain, then the master sum = buses + tracks without a bus; (13) optional master fx/gain/loudness; (14) fit to N samples and write; (15) optional `cues` table, measured on the stems (the tracks after steps 6-10). N = round(duration_s*sample_rate) or the latest clip end. A clip is placed by its start (`at`) or by the moment its sound is heard (`land_at` with `onset_s`: the clip starts early by the lead-in before the onset, and its `duration_s` is counted from the onset). A clip that runs past N is cut at N (a fade-out ends at the cut); a warning names it, with the seconds cut, only when the cut-off part peaks above -50 dBFS after the clip gain, so a file that runs on into silence is not reported. Defaults are neutral: no ducking, no normalisation, no limiter, no automation, no cue table; the default output is 32-bit float WAV so a sum above 0 dBFS does not clip. Pan law: mono into stereo is equal-power. Pan 0 gives 0.7071 per channel (matching ffmpeg's mono upmix); stereo into stereo at pan 0 is the identity; into mono a stereo clip becomes (L+R)/2 and pan is ignored.",
@@ -41,7 +41,25 @@
       "timeline": {
         "type": "string",
         "x-mx-ref": true,
-        "description": "Optional timeline.json ref; enables string `at` timespecs (scene, cue, bar, beat)."
+        "description": "Optional timeline JSON: a timeline.layout result or a timeline/1 document (a project's timeline.json). Times as strings: a scene id or \"scene#cue[.end]\" (a timeline.layout result), \"marker:<id>\" or \"clip:<id>[.end]\" (a timeline/1 document), \"bar:<n>\" or \"beat:<n>\" (0-based, may be fractional: bar:17.25), each with an optional offset in seconds (+0.5) or beats (-1b). bar:, beat: and beat offsets need a grid: the timeline's, or `tempo`."
+      },
+      "tempo": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bpm"],
+        "description": "A tempo for bar:, beat: and beat-offset times, given here instead of (or over) the `grid` of `timeline`. With it those times need no timeline file.",
+        "properties": {
+          "bpm": { "type": "number", "exclusiveMinimum": 0, "description": "Beats per minute." },
+          "beats_per_bar": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Beats in a bar. Omit for the timeline's value, or 4."
+          },
+          "offset_s": {
+            "type": "number",
+            "description": "Where bar 0 falls, in seconds. Omit for the timeline's value, or 0."
+          }
+        }
       },
       "track_defaults": {
         "type": "object",

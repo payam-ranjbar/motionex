@@ -1,6 +1,41 @@
 # Extending motionex
 
-A tool is a folder with a `tool.json` manifest and code. Built-in tools live in `/app/tools`. **Extensions** are folders mounted at `/extensions` (the compose file maps `./extensions` there), or listed in `MX_TOOLS_DIRS`. After adding one, call `POST /v1/tools/reload`, or restart. It then shows up in `GET /v1/tools` and in `references/tools.md`.
+A tool is a folder with a `tool.json` manifest and code, in any language. The engine's own tools are general
+primitives; anything more particular is a tool you add. A tool of your own is listed, validated, cached, queued and
+chained exactly like a built-in one, and the next agent finds it in `GET /v1/tools` instead of writing it again.
+
+## Where a tool can live
+| Place | Origin | Seen by |
+|---|---|---|
+| `/app/tools` | `builtin` | everyone |
+| `/extensions` (the compose file maps `./extensions` there), or the folders of `MX_TOOLS_DIRS` | `extension` | every workspace of this service |
+| `<workspace>/tools/<name>/` | `workspace` | this workspace |
+| `<workspace>/projects/<id>/tools/<name>/` | `project` | this workspace; kept with the project it was written for |
+
+- **A workspace or project tool needs no restart and no reload.** The first job that names it finds it, and every
+  job runs the tool as it is on disk at that moment, so you can edit it between runs (an edit changes the tool's
+  hash, so the cache never returns a result of the old code).
+- `mx tool new <name>` writes a working starter (`--lang node` or `python`, `--in <folder>`; the default folder is
+  `./tools`). Edit `tool.json` and the code, then run it.
+- An extension is read at start and on `POST /v1/tools/reload` (`mx tool reload`).
+- A tool cannot take the name of a built-in one (unless `MX_ALLOW_OVERRIDE` is set). Name yours for what it does:
+  `image.outline`, `text.wrap`, `sheet.pack`.
+- `MX_WORKSPACE_TOOLS` renames the workspace folder (`MX_WORKSPACE_TOOLS=mx-tools`) or, set to an empty value, turns
+  workspace and project tools off. They are code from the workspace run with the service's own rights: leave them on
+  where whoever can write the workspace may also run programs there, and turn them off where that is not so.
+- `GET /v1/tools?loose=1` (`mx tools --loose`) lists the scripts in those folders that are **not** tools. Each one
+  is work the engine cannot list, cache or share.
+
+## Before you write a helper
+1. `mx tools --find "<what you want to do>"` (`GET /v1/tools?q=…`): a tool may already do it. Many small jobs are a
+   parameter of an existing tool (`media.ffmpeg` runs any filter graph; `image.cutout` keys and splits;
+   `media.motion` measures a render; `timeline.layout` and the time grammar do the beat arithmetic).
+2. Several jobs in a row are a **flow** (`api.md`), not a script that submits jobs.
+3. When nothing fits, write a tool here rather than a loose script, and leave a note of what was missing:
+   `mx gap "<what was needed>" --wrote tools/<name>` (`POST /v1/gaps`). The notes are how a missing primitive
+   becomes a built-in one.
+4. Keep the tool general: what varies is an input with a description, not a constant in the code. A tool that takes
+   a file and options serves the next project; one with a project's names in it serves nobody else.
 
 ## Manifest (`tool.json`)
 ```json
@@ -27,6 +62,11 @@ Schema rules:
 - objects are closed (`additionalProperties: false`);
 - file inputs are `{"type": "string", "x-mx-ref": true}`, and the service resolves them to absolute paths before your code runs;
 - no `default` inside `oneOf`/`anyOf`.
+- a list of file inputs (`{"type": "array", "items": {"type": "string", "x-mx-ref": true}}`) also takes **sets**: a
+  glob, a whole job or a pin of one (`api.md`, "Refs"). Your code only ever sees the plain list of paths;
+- for times, take `oneOf: [number, string]` and resolve with `ctx.lib.timespec.resolveTime(value, timeline)` after
+  `ctx.lib.timespec.readTimelineFile(input.timeline, input.tempo)`: your tool then speaks seconds, `bar:`, `beat:`,
+  `marker:` and `clip:` like the built-in ones.
 
 ## Node handler (`kind: "node"`)
 ```js
@@ -52,7 +92,7 @@ The service writes `request.json` (input, out_dir, scratch_dir, ...) and runs yo
 - Python has `numpy` and `pillow` available in the service's venv (`${MX_PYTHON}`).
 
 ## Check your tool
-- `mx validate-tools ./extensions/image.vignette` validates the manifest, schemas and examples offline.
+- `mx validate-tools ./tools` (or `./extensions/image.vignette`) validates the manifest, schemas and examples offline.
 - From a repo checkout, `node scripts/test.mjs contract image.vignette` runs the contract suite: descriptions, closed schemas, examples run, no writes outside `out_dir`, and determinism.
 
 ## Presets

@@ -13,7 +13,7 @@ import { decodeAudio, writeAudio } from '../../src/lib/audio-io.mjs';
 import { createKit } from '../../src/lib/dsp/kit.mjs';
 import { ToolError } from '../../src/lib/errors.mjs';
 import { integratedLufs, loudnessCurve } from '../../src/lib/loudness.mjs';
-import { db } from '../../src/lib/signal.mjs';
+import { db, onsetSeconds } from '../../src/lib/signal.mjs';
 import { framesOf } from '../../src/lib/wav.mjs';
 
 const SAFE_NAME = /^[A-Za-z0-9._-]+$/;
@@ -139,6 +139,7 @@ export default async function run(input, ctx) {
       peak_db,
       rms_db: db(rms(channels)),
       peak_at_s,
+      onset_s: onsetSeconds(audio),
       momentary_max_lufs,
       integrated_lufs: integratedLufs(audio),
     };

@@ -7,6 +7,7 @@ import { loadConfig } from '../lib/config.mjs';
 import { createEngineChecker } from '../lib/timeline-engine.mjs';
 import { loadRegistry } from '../registry/registry.mjs';
 import { createExecutor } from '../runner/execute.mjs';
+import { createFlows } from '../runner/flows.mjs';
 import { createPinStore } from '../runner/pins.mjs';
 import { Scheduler } from '../runner/scheduler.mjs';
 import { createJobService } from '../runner/service.mjs';
@@ -83,7 +84,8 @@ export async function serve(config = loadConfig(), { listen = true } = {}) {
 
     service.recover(queued);
 
-    Object.assign(deps, { registry, pins, executor, scheduler, service, spend, timelines, renders });
+    const flows = createFlows({ config, service });
+    Object.assign(deps, { registry, pins, executor, scheduler, service, spend, timelines, renders, flows });
     state = { ready: true, reasons: [] };
   } catch (err) {
     // A half-built service must not keep the single-writer lock or a listening socket alive.

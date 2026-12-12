@@ -62,6 +62,9 @@ export function loadConfig(env = process.env) {
     projectsDir: env.MX_PROJECTS_DIR === '' ? null : path.resolve(workspace, env.MX_PROJECTS_DIR || 'projects'),
     scratchDir: path.resolve(env.MX_SCRATCH_DIR || path.join(os.tmpdir(), 'motionex-scratch')),
     toolsDirs,
+    // tools the workspace keeps for itself: <workspace>/tools/<name>/ and projects/<id>/tools/<name>/. "" turns them off
+    workspaceToolsDir:
+      env.MX_WORKSPACE_TOOLS === '' ? null : path.resolve(workspace, env.MX_WORKSPACE_TOOLS || 'tools'),
     contractsDirs: [
       path.join(APP_ROOT, 'contracts'),
       ...list(env.MX_CONTRACTS_DIRS, path.delimiter).map((d) => path.resolve(d)),

@@ -33,6 +33,10 @@ So **every frame must be a pure function of t**:
      - `Motion.onFrame(fn)`;
      - `Motion.random(seed)`;
      - `Motion.pulse(t)`: a beat pulse when the timeline has a bpm, else 0;
+     - `Motion.time(spec)`: seconds for a time written as the tools take it: `"bar:8"`, `"beat:12.5"`,
+       `"bar:8-1b"`, `"bar:4+0.25"`, a scene id, or a number; `Motion.beatAt(t)` and `Motion.barAt(t)` go the other
+       way (fractional, from 0). The tempo is `TIMELINE.bpm` (with `beatsPerBar`, `beatOffset`) or `TIMELINE.grid`
+       as `timeline.layout` writes it, so a page needs no beat arithmetic of its own;
      - `Motion.voice(t, who)`: the voice envelope 0..1, for lip sync and reactive visuals;
      - `Motion.sfx(name)`;
      - `Motion.chars(el)`: split text for per-letter animation;

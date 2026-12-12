@@ -1,5 +1,5 @@
 // image.matte: cut a figure out of an illustration whose background is a soft, blurred glow or a flat colour.
-// Faithful port of episodes/ep7-div/matte.mjs (five Persian-miniature characters on a broad beige aura):
+// The method (first used on illustrated characters standing on a broad beige aura):
 //   1. 3x3 box smooth, gradient = max channel central difference
 //   2. flood-fill the border through smooth pixels -> background
 //   3. clear enclosed smooth "pockets" (glow trapped between an arm and the body) that are large, smooth and

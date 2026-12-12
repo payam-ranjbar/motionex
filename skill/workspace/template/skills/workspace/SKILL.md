@@ -22,8 +22,16 @@ For reading and changing what this workspace is: its settings, its skills, its t
   user's words, so that changing it does not mean rewriting skills.
 
 ## The tools
-- `tools/` is for helpers written for this workspace: scripts that submit engine jobs, checks, converters.
-- Each helper says at its top what it does and how to run it. List it in `tools/README.md`.
+- `tools/` holds what this workspace adds to the engine. A folder `tools/<name>/` with a `tool.json` is an **engine
+  tool**: the engine finds it by itself, and it is then listed, checked, cached and chained like a built-in one.
+  `mx tool new <name>` writes a working starter; the engine's `extending.md` has the rest.
+- Before writing one, look for it: `mx tools --find "<what you want to do>"`. Several jobs in a row are a flow
+  (`mx flow run`, the engine's `api.md`), not a script.
+- When no tool does what is needed, leave a note of it (`mx gap "<what was needed>"`), so the missing piece is known
+  and not only worked around.
+- A plain script still has its place for something done once. One that is used a second time is worth making a tool.
+  `mx tools --loose` lists the scripts here that are not tools.
+- Each tool and helper says what it does and how to run it. List it in `tools/README.md`.
 - Numbers that are a matter of taste (a loudness target, a size, a length) are read from `WORKSPACE.md` or a project's
   brief, or passed in. They are not written into a helper.
 

@@ -17,12 +17,14 @@ Every motionex tool takes a JSON object. Any file input is a ref: a workspace pa
 - **audio.speech-ratio** — How far a voice sits above its background inside the speech band (default 300-3400 Hz), per line or per given window, with the minimum and median ratio.
 - **audio.stats** — Peak, RMS, crest, clipping, DC offset, stereo width, band energy, silence percentage and per-cycle loudness of an audio or video file.
 - **image.contact-sheet** — Lay images out in a grid so a set of stills can be reviewed at a glance.
+- **image.cutout** — Make a flat background transparent and, when asked, split the picture into separate pieces.
 - **image.grade** — Colour-grade stills before they go into a page: ordered steps (Lab cast removal, white balance, saturation, tone curve, exposure, clarity, tint inside or outside a subject mask, vignette, .cube LUT), light sources kept on request, an optional glow layer, and before/after numbers.
 - **image.matte** — Cut a figure out of an illustration whose background is a soft blurred glow or a flat colour, and return a PNG with alpha. Flood-fills the smooth background, clears glow trapped in small pockets, keeps the largest figure and softens the edge.
 - **media.concat** — Join two or more clips: stream copy for sections rendered with identical settings, or the concat filter to re-encode across differing sources.
 - **media.encode** — Encode a video with explicit quality, bitrate, size, scaling, padding, picture fx and audio controls, including fit-to-N-MB two-pass encoding and named delivery presets.
 - **media.ffmpeg** — Run an ffmpeg command on workspace files.
 - **media.frames** — Grab still frames from a video at given times, as PNG or JPEG, optionally scaled to a width, to eyeball or compare an encode.
+- **media.motion** — Measure how much a video's picture changes over time: still stretches, jumps, and the change at given moments.
 - **media.mux** — Put an audio track onto a video without re-encoding the video: stream-copy the video and encode (or copy) the audio, with an optional audio delay.
 - **media.probe** — Inspect a media file with ffprobe: duration, size, format and bit rate plus a typed per-stream summary of codec, dimensions, frame rate, pixel format, colour tags, sample rate and channels.
 - **music.render** — Render a Strudel song to audio with the Mucavex engine: seeded deterministic noise, named section markers and the song's form, optional stems of named parts, a tempo override and an analysis report.
@@ -301,12 +303,16 @@ outputs: One <name>.wav per line (PCM WAV). A provider may add files, for exampl
 
 Analysis only. Windows come from an explicit list, a step in seconds or a bar/beat grid. String times (scene ids, cues, bar:n, beat:n) resolve against a timeline JSON using the same grammar as timeline.layout. Silence is reported as null, never -Infinity.
 
-class: audio · deterministic: yes · cache: auto · version 1.0.0
+class: audio · deterministic: yes · cache: auto · version 1.1.0
 
 | field | type | required | default | description |
 | --- | --- | --- | --- | --- |
 | input | ref | yes |  | Audio or video file to measure: a workspace path, job:<id>/<output> or pin:<name>. |
-| timeline | ref |  |  | Optional timeline JSON (timeline.layout output) used to resolve string times such as scene ids, cues, bar:n and beat:n. |
+| timeline | ref |  |  | Optional timeline JSON (a timeline.layout result or a timeline/1 document) used to resolve string times in `windows`. Times as strings: a scene id or "scene#cue[.end]" (a timeline.layout result), "marker:<id>" or "clip:<id>[.end]" (a timeline/1 document), "bar:<n>" or "beat:<n>" (0-based, may be fractional: bar:17.25), each with an optional offset in seconds (+0.5) or beats (-1b). |
+| tempo | object |  |  | A tempo for bar:, beat: and beat-offset times, given here instead of (or over) the `grid` of `timeline`. With it those times need no timeline file. |
+| tempo.bpm | number | yes |  | Beats per minute. |
+| tempo.beats_per_bar | number |  |  | Beats in a bar. Omit for the timeline's value, or 4. |
+| tempo.offset_s | number |  |  | Where bar 0 falls, in seconds. Omit for the timeline's value, or 0. |
 | windows | array |  |  | Explicit windows. Each is measured over [from, to). |
 | windows[].name | string |  |  | Optional label copied into the result row. |
 | windows[].from | number\|string | yes |  | Window start: seconds or a timespec (scene id, cue, bar:n, beat:n). |
@@ -396,7 +402,7 @@ class: audio · deterministic: yes · cache: auto · version 1.0.0
 
 Sums audio clips on named tracks to an exact length. Processing order: (1) track_defaults are merged under each track with the same name; (2) every clip's `at` or `land_at` and every automation point's `at` is resolved (seconds or a timespec against `timeline`), and a clip placed with `land_at` gets its real start, read offset and length; (3) each distinct (src, offset_s, duration_s, fx) is decoded once; (4) optional per-clip leveling; (5) per clip gain, linear fades, the pan law, then mix at its sample position; (6) track fx; (7) track gain_db; (8) optional track `automation` (a gain curve in dB, ramped linearly between its points); (9) optional track `level` (measured after the automation); (10) optional sidechains; (11) mute; (12) bus fx and gain, then the master sum = buses + tracks without a bus; (13) optional master fx/gain/loudness; (14) fit to N samples and write; (15) optional `cues` table, measured on the stems (the tracks after steps 6-10). N = round(duration_s*sample_rate) or the latest clip end. A clip is placed by its start (`at`) or by the moment its sound is heard (`land_at` with `onset_s`: the clip starts early by the lead-in before the onset, and its `duration_s` is counted from the onset). A clip that runs past N is cut at N (a fade-out ends at the cut); a warning names it, with the seconds cut, only when the cut-off part peaks above -50 dBFS after the clip gain, so a file that runs on into silence is not reported. Defaults are neutral: no ducking, no normalisation, no limiter, no automation, no cue table; the default output is 32-bit float WAV so a sum above 0 dBFS does not clip. Pan law: mono into stereo is equal-power. Pan 0 gives 0.7071 per channel (matching ffmpeg's mono upmix); stereo into stereo at pan 0 is the identity; into mono a stereo clip becomes (L+R)/2 and pan is ignored.
 
-class: audio · deterministic: yes · cache: auto · version 1.2.0 · presets: dialogue-anchored, ducked-bed
+class: audio · deterministic: yes · cache: auto · version 1.3.0 · presets: dialogue-anchored, ducked-bed
 
 | field | type | required | default | description |
 | --- | --- | --- | --- | --- |
@@ -404,7 +410,11 @@ class: audio · deterministic: yes · cache: auto · version 1.2.0 · presets: d
 | sample_rate | integer |  | 48000 | Mix sample rate in Hz. Default 48000. |
 | channels | enum |  | 2 | Output channel count: 1 (mono) or 2 (stereo). Default 2. |
 | duration_s | number |  |  | Exact output length in seconds (rounded to whole samples). Omit to use the end of the latest clip. |
-| timeline | ref |  |  | Optional timeline.json ref; enables string `at` timespecs (scene, cue, bar, beat). |
+| timeline | ref |  |  | Optional timeline JSON: a timeline.layout result or a timeline/1 document (a project's timeline.json). Times as strings: a scene id or "scene#cue[.end]" (a timeline.layout result), "marker:<id>" or "clip:<id>[.end]" (a timeline/1 document), "bar:<n>" or "beat:<n>" (0-based, may be fractional: bar:17.25), each with an optional offset in seconds (+0.5) or beats (-1b). bar:, beat: and beat offsets need a grid: the timeline's, or `tempo`. |
+| tempo | object |  |  | A tempo for bar:, beat: and beat-offset times, given here instead of (or over) the `grid` of `timeline`. With it those times need no timeline file. |
+| tempo.bpm | number | yes |  | Beats per minute. |
+| tempo.beats_per_bar | number |  |  | Beats in a bar. Omit for the timeline's value, or 4. |
+| tempo.offset_s | number |  |  | Where bar 0 falls, in seconds. Omit for the timeline's value, or 0. |
 | track_defaults | object |  |  | Per-track-name settings merged UNDER each track with that name (the request's track wins). Presets use this. |
 | tracks | array | yes |  | Tracks to sum. Each track holds clips and is processed independently. |
 | tracks[] |  |  |  |  |
@@ -696,13 +706,17 @@ class: audio · deterministic: yes · cache: auto · version 1.0.0
 
 Both signals are downmixed to mono at 48 kHz and band-limited with one RBJ high-pass and one RBJ low-pass. 100 ms frames whose band-limited voice power is below -45 dBFS are dropped, then voice, background and their ratio are averaged over the same frames. Analysis only; it changes nothing.
 
-class: audio · deterministic: yes · cache: auto · version 1.0.0
+class: audio · deterministic: yes · cache: auto · version 1.1.0
 
 | field | type | required | default | description |
 | --- | --- | --- | --- | --- |
 | voice | ref | yes |  | Voice (dialogue) file: a workspace path, job:<id>/<output> or pin:<name>. |
 | background | ref | yes |  | Background (music, ambience) file, on the same timeline as the voice. |
-| timeline | ref |  |  | Optional timeline JSON (timeline.layout output) used to resolve string times in windows. |
+| timeline | ref |  |  | Optional timeline JSON (a timeline.layout result or a timeline/1 document) used to resolve string times in `windows`. Times as strings: a scene id or "scene#cue[.end]" (a timeline.layout result), "marker:<id>" or "clip:<id>[.end]" (a timeline/1 document), "bar:<n>" or "beat:<n>" (0-based, may be fractional: bar:17.25), each with an optional offset in seconds (+0.5) or beats (-1b). |
+| tempo | object |  |  | A tempo for bar:, beat: and beat-offset times, given here instead of (or over) the `grid` of `timeline`. With it those times need no timeline file. |
+| tempo.bpm | number | yes |  | Beats per minute. |
+| tempo.beats_per_bar | number |  |  | Beats in a bar. Omit for the timeline's value, or 4. |
+| tempo.offset_s | number |  |  | Where bar 0 falls, in seconds. Omit for the timeline's value, or 0. |
 | windows | array |  |  | Explicit windows. Omit to find lines automatically from voice activity. |
 | windows[].name | string |  |  | Optional label copied into the result row. |
 | windows[].from | number\|string | yes |  | Window start: seconds or a timespec (scene id, cue, bar:n, beat:n). |
@@ -776,11 +790,11 @@ class: audio · deterministic: yes · cache: auto · version 1.0.0
 
 Fits each image inside a cell of a fixed width and the first image's height (an image of another shape is shrunk to fit and centred), and lays the cells out with ffmpeg's xstack. Optional labels are drawn with drawtext when that filter is available. A single image is returned as one cell.
 
-class: audio · deterministic: yes · cache: auto · version 1.0.1
+class: audio · deterministic: yes · cache: auto · version 1.1.0
 
 | field | type | required | default | description |
 | --- | --- | --- | --- | --- |
-| images | array | yes |  | Images to put on the sheet, in reading order. Workspace paths, job:<id>/<output> or pin:<name>. |
+| images | array | yes |  | Images to put on the sheet, in reading order. Workspace paths, job:<id>/<output> or pin:<name>. As in any list of files, one item may be a set: job:<id> (every output of a job), job:<id>/*.png, or a workspace pattern such as shots/*.png; a set is put in natural order (s2 before s10). |
 | images[] | ref |  |  | An image file reference. |
 | columns | integer |  | 4 | Number of columns in the grid. |
 | cell_width | integer |  | 480 | Width of each cell in pixels; height follows the image's aspect ratio. |
@@ -805,6 +819,82 @@ class: audio · deterministic: yes · cache: auto · version 1.0.1
   "columns": 3,
   "cell_width": 160,
   "gap_px": 8
+}
+```
+
+## image.cutout
+
+**Cut out**: Make a flat background transparent and, when asked, split the picture into separate pieces.
+
+For art on a flat background: a green or blue screen, white paper, black, or any one colour. The background colour is given, or found as the colour most of the image border has. Background pixels become transparent; pixels within `edge_px` of them fade in softly and lose the background colour that was mixed into them; every other pixel is left exactly as it is, so a colour inside the figure that is near the key is not eaten. Two ways to tell the key from the picture: `chroma` (how far the key's strongest channel stands above the other two; right for green and blue screens) and `distance` (plain colour distance; right for white, black and other flat colours); `auto` picks chroma for a strongly coloured key. With `background: "alpha"` nothing is keyed and the image's own transparency is used, so an already transparent sheet can be split. `split` cuts the result into pieces (shapes that do not touch), in reading order by default, and writes one PNG per piece; small detached bits join the nearest piece. Nothing is resized or recoloured apart from the edge pixels. Outputs: cutout.png (or `name`), or one <name>.png per piece, and check.png when asked.
+
+class: encode · deterministic: yes · cache: auto · version 1.0.0
+
+| field | type | required | default | description |
+| --- | --- | --- | --- | --- |
+| image | ref | yes |  | The image: a workspace path, job:<id>/<output> or pin:<name>. |
+| background | string |  | "auto" | The background to remove: "auto" (the colour most of the image border has), a colour as "#rrggbb", or "alpha" (key nothing; use the image's own transparency). |
+| method | enum |  | "auto" | How the key colour is told from the picture: chroma (the key's strongest channel against the other two), distance (plain colour distance), or auto (chroma when one channel of the key is at least 80 above both others). |
+| tolerance | number |  |  | How far from the key a pixel may be and still be background, in 8-bit colour levels. Omit for 100 (chroma) or 40 (distance). |
+| softness | number |  |  | The further range over which an edge pixel goes from transparent to opaque. Omit for 120 (chroma) or 60 (distance). |
+| edge_px | integer |  | 2 | Only pixels this close to the background may become partly transparent. 0 gives a hard edge. |
+| connected | boolean |  | false | Remove only background that reaches the image border; a patch of the key colour enclosed by the figure stays. |
+| despill | boolean |  | true | Take the background colour out of the partly transparent edge pixels. |
+| snap | object |  |  | Round the alpha at its ends after keying. Omit to leave it as computed. |
+| snap.below | integer |  |  | Alpha at or below this becomes 0. |
+| snap.above | integer |  |  | Alpha at or above this becomes 255. |
+| split | object |  |  | Cut the result into separate pieces, one PNG each. Omit for one image. |
+| split.names | array |  |  | A file name (without .png) for each piece, in `order`. The job fails when fewer pieces are found; when more are found the largest are kept. Omit for piece-01, piece-02, ... |
+| split.names[] | string |  |  | One piece's name. |
+| split.count | integer |  |  | Keep only this many pieces, the largest. Omit to keep every piece of at least min_px (or as many as `names`). |
+| split.min_px | integer |  | 400 | A shape of fewer pixels is not a piece of its own. |
+| split.attach_min_px | integer |  | 16 | A shape smaller than min_px but at least this big joins the nearest piece; anything smaller is dropped. |
+| split.order | enum |  | "reading" | The order of the pieces: reading (rows top to bottom, left to right in a row), x (left to right), y (top to bottom) or size (largest first). |
+| split.row_gap | number |  | 0.2 | Reading order: pieces whose centres differ in height by more than this fraction of the image height are on different rows. |
+| split.canvas | enum |  | "trim" | trim: each piece is cropped to itself. common: every piece gets the same canvas size, centred sideways, and pieces of one row keep their height above the row's lowest pixel (frames of one figure stay on their ground line). |
+| trim | boolean |  | true | Without `split`: crop the image to what is left. false keeps the full frame. |
+| pad_px | integer |  | 0 | Transparent margin kept around a trimmed image or around each piece. |
+| name | string |  | "cutout.png" | Output file name without `split`. |
+| check_sheet | boolean |  | false | Also write check.png: every result on a dark and on a light ground, to look for halos and cut-off parts. |
+
+### Example: Key a figure off its background; the colour is read from the border
+
+```json
+{
+  "image": "art/figure.png"
+}
+```
+
+### Example: A blue-screen sheet of four poses, cut into named sprites that share a ground line
+
+```json
+{
+  "image": "art/poses.png",
+  "background": "#0000ff",
+  "split": {
+    "names": [
+      "idle",
+      "run-1",
+      "run-2",
+      "jump"
+    ],
+    "canvas": "common"
+  },
+  "pad_px": 6,
+  "check_sheet": true
+}
+```
+
+### Example: Split an already transparent sheet, largest piece first
+
+```json
+{
+  "image": "art/props.png",
+  "background": "alpha",
+  "split": {
+    "order": "size",
+    "min_px": 1000
+  }
 }
 ```
 
@@ -1317,6 +1407,94 @@ class: encode · deterministic: yes · cache: auto · version 1.0.0
 }
 ```
 
+## media.motion
+
+**Motion over time**: Measure how much a video's picture changes over time: still stretches, jumps, and the change at given moments.
+
+Decodes the video to small grey frames and measures the change between them (the mean absolute difference of the pixels, 0-255: 0 = identical frames, about 1 = slow drift, tens = a hard cut or a flash). It reports numbers and judges nothing. Always: the mean, median and peak change, the stretches where nothing moved (`still`), the frames where nearly everything changed at once (`jumps`), and the brightness and contrast of the first and last frame. When asked: the change right on given moments against the change around them (`points`, or `points_every` for a regular step such as every beat), which tells whether something visibly happens on a cue; and the mean and peak change inside given stretches (`spans`, or `spans_every` such as every bar). Times may be seconds or timeline times (bar:, beat:, marker:, clip:, a scene id), with `timeline` and/or `tempo`. The full curve is written to motion.json. Nothing is rendered or changed.
+
+class: encode · deterministic: yes · cache: auto · version 1.0.0
+
+| field | type | required | default | description |
+| --- | --- | --- | --- | --- |
+| video | ref | yes |  | The video: a workspace path, job:<id>/<output> or pin:<name>. |
+| from_s | number |  | 0 | Start of the stretch to analyse, in seconds. |
+| to_s | number |  |  | End of the stretch to analyse. Omit for the end of the video. |
+| fps | number |  | 30 | Frames per second to analyse at (the video is resampled to it). Times are exact to one such frame. |
+| width | integer |  | 96 | Width of the analysis frames in pixels; the height follows the video's shape. Small frames ignore fine grain and noise. |
+| still | object |  | {} | What counts as nothing moving. |
+| still.threshold | number |  | 0.6 | A change over `span_s` below this is still. |
+| still.span_s | number |  | 0.1 | The change is taken over this long (a frame against the one this much later), so slow movement is not mistaken for none. |
+| still.min_s | number |  | 0.5 | Only still stretches at least this long are listed; every still moment counts toward still_share. |
+| jump_threshold | number |  | 25 | A change from one analysed frame to the next at or above this is listed as a jump (a cut, a flash, a full-frame change). |
+| points | array |  |  | Moments to look at: for each, the largest change right on it against the median change around it. Omit for none. |
+| points[] |  |  |  |  |
+| points_every |  |  |  | Moments at a regular step (every beat, every 2 s) instead of, or added to, `points`. |
+| near_s | number |  | 0.05 | Points: a change this close to the moment counts as on it. |
+| around_s | number |  |  | Points: the stretch each side that counts as the moment's surroundings. Omit for half the smallest gap between points, or 0.5 s for a single point. |
+| stands_out | object |  | {} | When a point's change counts as standing out from its surroundings (reported per point as `stands_out`, and as a share). |
+| stands_out.ratio | number |  | 1.5 | The change on the moment is at least this many times the change around it. |
+| stands_out.min | number |  | 0.5 | And at least this large in itself. |
+| spans | array |  |  | Stretches to summarise: the mean and peak change inside each. Omit for none. |
+| spans[].name | string |  |  | A label copied into the result. |
+| spans[].from |  | yes |  | Start of the stretch. |
+| spans[].to |  | yes |  | End of the stretch. |
+| spans_every |  |  |  | Stretches of a regular length (every bar, every 5 s) instead of, or added to, `spans`. |
+| timeline | ref |  |  | Optional timeline JSON (a timeline.layout result or a timeline/1 document) for string times. |
+| tempo | object |  |  | A tempo for bar: and beat: times and for `unit` beat or bar, given here instead of (or over) the `grid` of `timeline`. |
+| tempo.bpm | number | yes |  | Beats per minute. |
+| tempo.beats_per_bar | number |  |  | Beats in a bar. Omit for the timeline's value, or 4. |
+| tempo.offset_s | number |  |  | Where bar 0 falls, in seconds. Omit for the timeline's value, or 0. |
+
+### Example: Where does a cut stand still, and where does everything change at once?
+
+```json
+{
+  "video": "out/cut.mp4"
+}
+```
+
+### Example: Does something visibly happen on every beat, and how much does each bar move?
+
+```json
+{
+  "video": "out/cut.mp4",
+  "tempo": {
+    "bpm": 120
+  },
+  "points_every": {
+    "unit": "beat"
+  },
+  "spans_every": {
+    "unit": "bar"
+  }
+}
+```
+
+### Example: The change on three cues of a timeline, and inside one named stretch
+
+```json
+{
+  "video": "out/cut.mp4",
+  "timeline": "timeline.json",
+  "points": [
+    "marker:door",
+    "marker:fall",
+    41.2
+  ],
+  "spans": [
+    {
+      "name": "title card",
+      "from": "clip:title",
+      "to": "clip:title.end"
+    }
+  ],
+  "still": {
+    "min_s": 1
+  }
+}
+```
+
 ## media.mux
 
 **Media mux**: Put an audio track onto a video without re-encoding the video: stream-copy the video and encode (or copy) the audio, with an optional audio delay.
@@ -1671,7 +1849,7 @@ class: light · deterministic: no · cache: off · version 1.1.0 · implements: 
 
 Runs a sound-effect recipe and renders each named sound with the shared DSP kit at 48 kHz stereo. A recipe is a workspace .mjs/.js file, or the built-in `generic` recipes. Recipe contract: `export const sounds = { name(kit, params) { /* return [Float32Array, Float32Array] at kit.SR (48000) */ } }` (a sound may be async); optionally `export const finish = { name: { peak_db: -3 } }` for per-sound finish overrides and `export const describe = { name: 'one line' }` for descriptions. `kit` is the DSP kit (osc, noise, filters, envelopes, crush, reverb, echo, pal, rng, ...). `params[name]` is passed through from the request. Every sound is finished with the `finish` options (DC block, head/tail trim, fades, peak normalise), written to `<name>.wav`, and measured. `sounds.json` holds the per-sound results.
 
-class: audio · deterministic: no · cache: off · version 1.0.0
+class: audio · deterministic: no · cache: off · version 1.1.0
 
 | field | type | required | default | description |
 | --- | --- | --- | --- | --- |
@@ -1717,7 +1895,7 @@ class: audio · deterministic: no · cache: off · version 1.0.0
 
 A pure layout helper with two ways in. Voice first: each scene is as long as its lines plus the lead, gaps and tail you ask for (all zero by default, nothing snapped), or a fixed duration_s. Audio lines are measured at their speech end (Piper leaves trailing silence), not their file length. Music first, when the song is made before the picture: write the song's form as the grid (bpm, beats_per_bar, and offset_s = where bar 0 falls), give each scene its length in beats or bars, or let it run until a time ("bar:8", "beat:30" or seconds), then check grid_report in the result: every scene end with its time, its beat and whether it is on a beat. The report is information only; nothing is snapped or refused. Lines in such a scene keep their cues; when they need longer than the scene, a warning gives the overrun and the length is kept. The two ways mix freely, scene by scene. Optional beat snapping, markers that align the music grid to a scene (the music_offset_s / beatOffset), named times, and a per-frame voice envelope are available when you want them. It never renders or mixes anything; it only computes numbers.
 
-class: light · deterministic: yes · cache: auto · version 1.1.0 · presets: voice-driven-classic
+class: light · deterministic: yes · cache: auto · version 1.2.0 · presets: voice-driven-classic
 
 | field | type | required | default | description |
 | --- | --- | --- | --- | --- |
@@ -1737,7 +1915,7 @@ class: light · deterministic: yes · cache: auto · version 1.1.0 · presets: v
 | scenes[].duration_s | number |  |  | Fixed scene length in seconds. Overrides the line-driven length and is used exactly (not snapped). Set at most one of duration_s, beats, bars and until. |
 | scenes[].beats | number |  |  | Scene length in beats of grid (needs grid), used exactly: not snapped, min_s ignored. Overrides the line-driven length; lines that need longer give a warning and the length is kept. Set at most one of duration_s, beats, bars and until. |
 | scenes[].bars | number |  |  | Scene length in bars of grid (one bar = beats_per_bar beats; needs grid), used exactly like beats. Set at most one of duration_s, beats, bars and until. |
-| scenes[].until | number\|string |  |  | The scene ends at this time and fills from its start up to it: seconds, or "bar:<n>[+-s]" / "beat:<n>[+-s]" on grid (0-based, counted from grid.offset_s; needs grid). Must be after the scene's start. Lines that need longer give a warning and the end is kept. Set at most one of duration_s, beats, bars and until. |
+| scenes[].until | number\|string |  |  | The scene ends at this time and fills from its start up to it: seconds, or "bar:<n>[+-off]" / "beat:<n>[+-off]" on grid (0-based, counted from grid.offset_s; n may be fractional, as in bar:17.25; off is seconds, or beats with a b, as in -1b; needs grid). Must be after the scene's start. Lines that need longer give a warning and the end is kept. Set at most one of duration_s, beats, bars and until. |
 | scenes[].lead_s | number |  |  | Overrides defaults.lead_s for this scene. |
 | scenes[].gap_s | number |  |  | Overrides defaults.gap_s for this scene. |
 | scenes[].tail_s | number |  |  | Overrides defaults.tail_s for this scene. |

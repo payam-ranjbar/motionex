@@ -25,7 +25,8 @@ the user wants; each stands on its own.
 - **Show work in the form the user asked to see it.** If they have not said, ask what they want to see and when.
 - **Say what you measured and what you only assume.** You cannot see a picture move or hear a mix; the engine's
   analysis tools measure. When a number and the user disagree, the user is right about what they want.
-- Helpers for this project alone live in the project; ones that will serve other projects go in the workspace's `tools/`.
+- Tools for this project alone live in the project (`projects/<id>/tools/<name>/`); ones that will serve other projects
+  go in the workspace's `tools/`. The engine finds both (`skills/workspace/SKILL.md`, "The tools").
 
 ## The project's timeline (optional)
 Every project folder has an editor in the engine, at `<engine>/edit?t=<id>` (the editor's first page lists the

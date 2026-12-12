@@ -9,7 +9,10 @@ import { newJobId } from '../lib/ids.mjs';
 import { mediaTypeOf } from '../lib/media-types.mjs';
 import { relFromWorkspace } from '../lib/paths.mjs';
 import { problem } from '../lib/problem.mjs';
-import { cacheKey, resolveInputRefs } from './refs.mjs';
+import { cacheKey, expandRefSets, resolveInputRefs } from './refs.mjs';
+
+/** What a tool name looks like; only such a name is worth a re-scan of the tool folders. */
+const WORKSPACE_TOOL_NAME = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
 
 /** @typedef {import('./types.mjs').Job} Job */
 /** @typedef {import('./types.mjs').JobEvent} JobEvent */
@@ -384,6 +387,31 @@ export function createJobService({ config, registry, store, pins, executor, sche
     });
   }
 
+  /** When the tool folders were last re-scanned for an unknown name, and the least time between two such scans. */
+  let lastRescan = 0;
+  const RESCAN_GAP_MS = 2000;
+
+  /**
+   * The tool as it is on disk now. A name nobody knows gets one re-scan of the tool folders (a workspace may have
+   * just written it); a tool that is not built in is read again, so its code and schema are the current ones.
+   */
+  async function currentTool(name) {
+    if (!registry.get(name)) {
+      const wait = Date.now() - lastRescan < RESCAN_GAP_MS;
+      if (wait || typeof registry.reload !== 'function' || !WORKSPACE_TOOL_NAME.test(String(name))) return undefined;
+      lastRescan = Date.now();
+      await registry.reload();
+      return registry.get(name);
+    }
+    if (typeof registry.refresh !== 'function') return registry.get(name);
+    try {
+      return await registry.refresh(name);
+    } catch (e) {
+      const why = (e.errors ?? [e.message]).join('; ');
+      throw problem('tool-unavailable', `tool ${name} is not valid as it is on disk: ${why}`);
+    }
+  }
+
   /**
    * Map a submitted tool name to the tool that runs. A plain tool name runs as itself; a contract name
    * (voice.speak) runs as its provider's tool, with `provider` taken out of the input.
@@ -463,11 +491,15 @@ export function createJobService({ config, registry, store, pins, executor, sche
 
       // A contract name (voice.speak) runs as the tool of the provider named in input.provider.
       const routed = routeContract(tool, input);
-      const entry = registry.get(routed.tool);
+      const entry = await currentTool(routed.tool);
       if (!entry) throw problem('unknown-tool', `no tool named ${JSON.stringify(routed.tool)}`);
       if (!entry.available) {
         throw problem('tool-unavailable', entry.unavailableReason ?? `tool ${routed.tool} cannot run here`);
       }
+
+      // A list of refs may hold sets (a whole job, a pattern): they become plain refs here, once, so the job
+      // record names the files it ran on.
+      routed.input = await expandRefSets(routed.input, entry.manifest.input_schema, blobs());
 
       const v = registry.validate(routed.tool, routed.input);
       if (!v.ok) {

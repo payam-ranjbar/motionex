@@ -1,0 +1,312 @@
+{
+  "name": "media.motion",
+  "version": "1.0.0",
+  "title": "Motion over time",
+  "summary": "Measure how much a video's picture changes over time: still stretches, jumps, and the change at given moments.",
+  "description": "Decodes the video to small grey frames and measures the change between them (the mean absolute difference of the pixels, 0-255: 0 = identical frames, about 1 = slow drift, tens = a hard cut or a flash). It reports numbers and judges nothing. Always: the mean, median and peak change, the stretches where nothing moved (`still`), the frames where nearly everything changed at once (`jumps`), and the brightness and contrast of the first and last frame. When asked: the change right on given moments against the change around them (`points`, or `points_every` for a regular step such as every beat), which tells whether something visibly happens on a cue; and the mean and peak change inside given stretches (`spans`, or `spans_every` such as every bar). Times may be seconds or timeline times (bar:, beat:, marker:, clip:, a scene id), with `timeline` and/or `tempo`. The full curve is written to motion.json. Nothing is rendered or changed.",
+  "kind": "node",
+  "handler": "handler.mjs",
+  "deterministic": true,
+  "cache_default": "auto",
+  "resources": { "class": "encode", "slots": 1, "memory_mb": 2048 },
+  "timeout_s": 900,
+  "requires": { "binaries": ["ffmpeg"] },
+  "input_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["video"],
+    "$defs": {
+      "time": {
+        "description": "A time: seconds as a number, or a timeline time as a string (\"bar:8\", \"beat:12.5\", \"marker:drop\", \"clip:c3.end\", a scene id; with an optional offset such as +0.5 or -1b).",
+        "oneOf": [{ "type": "number" }, { "type": "string", "minLength": 1 }]
+      },
+      "every": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["unit"],
+        "properties": {
+          "unit": {
+            "enum": ["s", "beat", "bar"],
+            "description": "What `step` counts: seconds, beats or bars (beats and bars need `tempo` or a timeline with a grid)."
+          },
+          "step": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 1,
+            "description": "The distance from one to the next, in `unit`."
+          },
+          "from": {
+            "$ref": "#/$defs/time",
+            "description": "The first one. Omit for the grid's start (beats, bars) or `from_s` (seconds)."
+          },
+          "to": {
+            "$ref": "#/$defs/time",
+            "description": "Stop before this time. Omit for the end of what is analysed."
+          }
+        }
+      }
+    },
+    "properties": {
+      "video": {
+        "type": "string",
+        "x-mx-ref": true,
+        "description": "The video: a workspace path, job:<id>/<output> or pin:<name>."
+      },
+      "from_s": {
+        "type": "number",
+        "minimum": 0,
+        "default": 0,
+        "description": "Start of the stretch to analyse, in seconds."
+      },
+      "to_s": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "description": "End of the stretch to analyse. Omit for the end of the video."
+      },
+      "fps": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 120,
+        "default": 30,
+        "description": "Frames per second to analyse at (the video is resampled to it). Times are exact to one such frame."
+      },
+      "width": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 640,
+        "default": 96,
+        "description": "Width of the analysis frames in pixels; the height follows the video's shape. Small frames ignore fine grain and noise."
+      },
+      "still": {
+        "type": "object",
+        "additionalProperties": false,
+        "default": {},
+        "description": "What counts as nothing moving.",
+        "properties": {
+          "threshold": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0.6,
+            "description": "A change over `span_s` below this is still."
+          },
+          "span_s": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 0.1,
+            "description": "The change is taken over this long (a frame against the one this much later), so slow movement is not mistaken for none."
+          },
+          "min_s": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0.5,
+            "description": "Only still stretches at least this long are listed; every still moment counts toward still_share."
+          }
+        }
+      },
+      "jump_threshold": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "default": 25,
+        "description": "A change from one analysed frame to the next at or above this is listed as a jump (a cut, a flash, a full-frame change)."
+      },
+      "points": {
+        "type": "array",
+        "maxItems": 5000,
+        "description": "Moments to look at: for each, the largest change right on it against the median change around it. Omit for none.",
+        "items": { "$ref": "#/$defs/time" }
+      },
+      "points_every": {
+        "$ref": "#/$defs/every",
+        "description": "Moments at a regular step (every beat, every 2 s) instead of, or added to, `points`."
+      },
+      "near_s": {
+        "type": "number",
+        "minimum": 0,
+        "default": 0.05,
+        "description": "Points: a change this close to the moment counts as on it."
+      },
+      "around_s": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "description": "Points: the stretch each side that counts as the moment's surroundings. Omit for half the smallest gap between points, or 0.5 s for a single point."
+      },
+      "stands_out": {
+        "type": "object",
+        "additionalProperties": false,
+        "default": {},
+        "description": "When a point's change counts as standing out from its surroundings (reported per point as `stands_out`, and as a share).",
+        "properties": {
+          "ratio": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 1.5,
+            "description": "The change on the moment is at least this many times the change around it."
+          },
+          "min": { "type": "number", "minimum": 0, "default": 0.5, "description": "And at least this large in itself." }
+        }
+      },
+      "spans": {
+        "type": "array",
+        "maxItems": 5000,
+        "description": "Stretches to summarise: the mean and peak change inside each. Omit for none.",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "to"],
+          "properties": {
+            "name": { "type": "string", "description": "A label copied into the result." },
+            "from": { "$ref": "#/$defs/time", "description": "Start of the stretch." },
+            "to": { "$ref": "#/$defs/time", "description": "End of the stretch." }
+          }
+        }
+      },
+      "spans_every": {
+        "$ref": "#/$defs/every",
+        "description": "Stretches of a regular length (every bar, every 5 s) instead of, or added to, `spans`."
+      },
+      "timeline": {
+        "type": "string",
+        "x-mx-ref": true,
+        "description": "Optional timeline JSON (a timeline.layout result or a timeline/1 document) for string times."
+      },
+      "tempo": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bpm"],
+        "description": "A tempo for bar: and beat: times and for `unit` beat or bar, given here instead of (or over) the `grid` of `timeline`.",
+        "properties": {
+          "bpm": { "type": "number", "exclusiveMinimum": 0, "description": "Beats per minute." },
+          "beats_per_bar": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Beats in a bar. Omit for the timeline's value, or 4."
+          },
+          "offset_s": {
+            "type": "number",
+            "description": "Where bar 0 falls, in seconds. Omit for the timeline's value, or 0."
+          }
+        }
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": [
+      "from_s",
+      "to_s",
+      "fps",
+      "frames",
+      "width",
+      "height",
+      "change",
+      "still_share",
+      "still",
+      "jumps",
+      "first_frame",
+      "last_frame",
+      "points",
+      "stands_out_share",
+      "spans",
+      "warnings"
+    ],
+    "properties": {
+      "from_s": { "type": "number", "description": "Start of the analysed stretch, in seconds of the video." },
+      "to_s": { "type": "number", "description": "End of the analysed stretch." },
+      "fps": { "type": "number" },
+      "frames": { "type": "integer", "description": "Frames analysed." },
+      "width": { "type": "integer" },
+      "height": { "type": "integer" },
+      "change": {
+        "type": "object",
+        "description": "Change from one analysed frame to the next, over the whole stretch.",
+        "properties": { "mean": { "type": "number" }, "median": { "type": "number" }, "peak": { "type": "number" } }
+      },
+      "still_share": { "type": "number", "description": "Share of the stretch in which nothing moved (0-1)." },
+      "still": {
+        "type": "array",
+        "description": "Still stretches of at least still.min_s.",
+        "items": {
+          "type": "object",
+          "properties": { "from_s": { "type": "number" }, "to_s": { "type": "number" }, "dur_s": { "type": "number" } }
+        }
+      },
+      "jumps": {
+        "type": "array",
+        "description": "Frames at which the change reached jump_threshold.",
+        "items": { "type": "object", "properties": { "t_s": { "type": "number" }, "change": { "type": "number" } } }
+      },
+      "first_frame": {
+        "type": "object",
+        "description": "Brightness (mean, 0-255) and contrast (standard deviation) of the first analysed frame.",
+        "properties": { "mean": { "type": "number" }, "contrast": { "type": "number" } }
+      },
+      "last_frame": {
+        "type": "object",
+        "description": "The same for the last analysed frame.",
+        "properties": { "mean": { "type": "number" }, "contrast": { "type": "number" } }
+      },
+      "points": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "at": { "description": "The time as it was given (generated points: seconds)." },
+            "t_s": { "type": "number" },
+            "on": { "type": "number", "description": "Largest change within near_s of the moment." },
+            "around": { "type": "number", "description": "Median change within around_s of it." },
+            "ratio": { "type": ["number", "null"], "description": "on / around; null when nothing moves around it." },
+            "stands_out": { "type": "boolean" }
+          }
+        }
+      },
+      "stands_out_share": {
+        "type": ["number", "null"],
+        "description": "Share of the points that stand out (0-1); null without points."
+      },
+      "spans": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "from_s": { "type": "number" },
+            "to_s": { "type": "number" },
+            "mean": { "type": "number" },
+            "peak": { "type": "number" },
+            "still_share": { "type": "number" }
+          }
+        }
+      },
+      "warnings": { "type": "array", "items": { "type": "string" } }
+    }
+  },
+  "examples": [
+    {
+      "title": "Where does a cut stand still, and where does everything change at once?",
+      "input": { "video": "out/cut.mp4" },
+      "run": false
+    },
+    {
+      "title": "Does something visibly happen on every beat, and how much does each bar move?",
+      "input": {
+        "video": "out/cut.mp4",
+        "tempo": { "bpm": 120 },
+        "points_every": { "unit": "beat" },
+        "spans_every": { "unit": "bar" }
+      },
+      "run": false
+    },
+    {
+      "title": "The change on three cues of a timeline, and inside one named stretch",
+      "input": {
+        "video": "out/cut.mp4",
+        "timeline": "timeline.json",
+        "points": ["marker:door", "marker:fall", 41.2],
+        "spans": [{ "name": "title card", "from": "clip:title", "to": "clip:title.end" }],
+        "still": { "min_s": 1 }
+      },
+      "run": false
+    }
+  ]
+}

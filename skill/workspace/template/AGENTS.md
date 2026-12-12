@@ -28,7 +28,8 @@ Skills added later are listed here, one row each.
 
 ## The workspace is yours to build on
 - One folder per project under `projects/`. A project takes nothing from another project's folder.
-- Notes, configuration, scripts and tools that help the work belong here: `tools/` for helpers, a new folder under
-  `skills/` for a way of working that has proved itself. Say what you added in `CHANGES.md`.
+- Notes, configuration, scripts and tools that help the work belong here: `tools/` for tools and helpers (a folder
+  there with a `tool.json` is an engine tool, found by itself), a new folder under `skills/` for a way of working that
+  has proved itself. Say what you added in `CHANGES.md`.
 - The skills are plain Markdown. Rewrite them when the user wants a different way of working, or when one has proved
   wrong; `CHANGES.md` records what changed and why.

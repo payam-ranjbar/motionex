@@ -52,7 +52,7 @@ Use this skill when the user asks for a new workspace ("mint a workspace", "set 
 | `skills/workspace/SKILL.md` | Keeping the workspace: reading and changing settings, adding skills and tools, the engine |
 | `skills/project/SKILL.md` | Starting, resuming and handing over a project |
 | `projects/` | One folder per project; `_template/` is an empty one; `README.md` lists them. Each project has an editor in the engine (`/edit`), and its cut can be kept in the folder as `timeline.json`; using it is optional |
-| `tools/` | Helpers the agent writes for this workspace |
+| `tools/` | What the workspace adds to the engine: tool folders the engine finds by itself, and helper scripts |
 | `CHANGES.md` | What changed in the workspace, when and why |
 
 The template is a starting point. The skills are plain Markdown that the user or an agent rewrites as the workspace

@@ -219,3 +219,75 @@ test('cacheKey: stable under key order, changes with file content and tool hash'
     await rmTmp(ws);
   }
 });
+
+test('ref sets: a whole job, patterns over outputs and workspace files, in natural order', async () => {
+  const { expandRefSet, expandRefSets, isRefSet } = await import('../../src/runner/refs.mjs');
+  const ws = await mkTmp();
+  try {
+    for (const f of ['shots/s2.png', 'shots/s10.png', 'shots/s1.png', 'shots/notes.txt', 'shots/deep/a/x.png'])
+      await writeFixture(ws, f, { text: f });
+    const outs = ['frame-10.png', 'frame-2.png', 'report.json', 'stems/a.wav'].map((name) => ({ name }));
+    const jobs = {
+      [JOB_A]: { id: JOB_A, status: 'succeeded', outputs: outs },
+      [JOB_B]: { id: JOB_B, status: 'succeeded', cached_from: JOB_A, outputs: [] },
+    };
+    const pins = new Map([
+      ['film/stills', { target: { job: JOB_A } }],
+      ['film/one', { target: { job: JOB_A, output: 'report.json' } }],
+    ]);
+    const d = deps(ws, { jobs, pins });
+
+    assert.equal(isRefSet('shots/s1.png'), false);
+    assert.equal(isRefSet(`job:${JOB_A}/frame-2.png`), false);
+    assert.equal(isRefSet('pin:film/stills'), false); // a pin alone is decided by its target, in a list
+    assert.ok(isRefSet(`job:${JOB_A}`) && isRefSet(`job:${JOB_A}/*.png`) && isRefSet('shots/*.png'));
+
+    assert.deepEqual(await expandRefSet('shots/*.png', d), ['shots/s1.png', 'shots/s2.png', 'shots/s10.png']);
+    assert.deepEqual(await expandRefSet('shots/**/*.png', d), [
+      'shots/deep/a/x.png',
+      'shots/s1.png',
+      'shots/s2.png',
+      'shots/s10.png',
+    ]);
+    assert.deepEqual(await expandRefSet(`job:${JOB_B}/*.png`, d), [
+      `job:${JOB_B}/frame-2.png`,
+      `job:${JOB_B}/frame-10.png`,
+    ]);
+    assert.equal((await expandRefSet(`job:${JOB_A}`, d)).length, 4);
+    assert.deepEqual(await expandRefSet('pin:film/stills#stems/*', d), ['pin:film/stills#stems/a.wav']);
+    await assert.rejects(
+      expandRefSet('shots/*.gif', d),
+      (e) => e.code === 'unknown-ref' || /matches no files/.test(e.detail),
+    );
+    await assert.rejects(expandRefSet('pin:film/one#*', d), /one file/);
+    await assert.rejects(expandRefSet('../*.png', d));
+
+    // only lists of refs are expanded; a single-ref field and plain values are left alone
+    const schema = {
+      type: 'object',
+      properties: {
+        images: { type: 'array', items: { type: 'string', 'x-mx-ref': true } },
+        one: { type: 'string', 'x-mx-ref': true },
+        rows: { type: 'array', items: { $ref: '#/$defs/row' } },
+      },
+      $defs: {
+        row: { type: 'object', properties: { files: { type: 'array', items: { type: 'string', 'x-mx-ref': true } } } },
+      },
+    };
+    const input = {
+      images: ['shots/s2.png', 'shots/s1*.png', 'pin:film/stills'],
+      one: 'shots/*.png',
+      rows: [{ files: [`job:${JOB_A}/*.json`] }],
+    };
+    const out = await expandRefSets(input, schema, d);
+    assert.deepEqual(out.images.slice(0, 3), ['shots/s2.png', 'shots/s1.png', 'shots/s10.png']);
+    assert.equal(out.images.length, 3 + 4);
+    assert.equal(out.one, 'shots/*.png');
+    assert.deepEqual(out.rows, [{ files: [`job:${JOB_A}/report.json`] }]);
+    assert.deepEqual(input.images.length, 3, 'the input is not changed');
+    const plain = { images: ['shots/s1.png'] };
+    assert.equal(await expandRefSets(plain, schema, d), plain);
+  } finally {
+    await rmTmp(ws);
+  }
+});

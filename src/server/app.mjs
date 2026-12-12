@@ -23,6 +23,8 @@ const ROUTE_MODULES = [
   './routes/tools.mjs',
   './routes/contracts.mjs',
   './routes/jobs.mjs',
+  './routes/flows.mjs',
+  './routes/gaps.mjs',
   './routes/files.mjs',
   './routes/pins.mjs',
   './routes/skill.mjs',

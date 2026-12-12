@@ -51,6 +51,11 @@ npx biome check <your files>                           # lint + format check (np
 ## 4. The tool contract
 A tool is a folder `tools/<name>/` with `tool.json` and code. Name = folder = `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`.
 **Template: `tools/audio.loudness/`** (copy its shape). Manifest schema: `src/registry/manifest.schema.json`.
+Tool folders are read from four places, with an `origin` each: `tools/` here (`builtin`), `/extensions` and
+`MX_TOOLS_DIRS` (`extension`), `<workspace>/tools/` (`workspace`) and `<workspace>/projects/<id>/tools/` (`project`).
+The last two are found without a reload and read again on every run (`registry.refresh`); `MX_WORKSPACE_TOOLS`
+renames the folder or, empty, turns them off. A built-in tool stays general: what varies is an input, and nothing
+in it knows a project, a genre or a look.
 
 `tool.json` fields: `name, version (semver), title, summary (<=300 chars), description?, kind ("node"|"command"),
 handler ("handler.mjs", node) | command (["${MX_PYTHON}", "worker.py"], command; vars MX_PYTHON MX_NODE TOOL_DIR),
@@ -83,6 +88,11 @@ providers, e.g. `voice.speak` (piper, elevenlabs). A job may name the contract a
 - Refs (files): `{"type":"string","x-mx-ref":true,"description":"..."}`. A ref is a workspace path (`films/a/x.wav`),
   `job:<id>/<output-path>`, `pin:<name>`, or `pin:<name>#<output-path>`. The runner resolves refs to ABSOLUTE paths before
   your handler runs (`ctx.rawInput` keeps the strings). Never put `x-mx-ref` inside `oneOf`/`anyOf`.
+- A list of refs (`{"type":"array","items":{"type":"string","x-mx-ref":true}}`) also takes sets: a workspace glob,
+  `job:<id>`, `job:<id>/<glob>`, `pin:<name>` of a job, `pin:<name>#<glob>`. The service expands them at submit
+  (`expandRefSets` in `src/runner/refs.mjs`), before validation; the handler sees plain paths.
+- Times: `oneOf: [number, string]` resolved with `resolveTime`, with `timeline` (a ref) and `tempo`
+  (`{bpm, beats_per_bar?, offset_s?}`) inputs read by `readTimelineFile(file, tempo)`. Copy `media.motion`.
 - NEVER put `default` inside `oneOf`/`anyOf`/`not`/`if`. Patterns:
   - "exactly one of these keys" -> one object schema listing every key in `properties` + `"minProperties":1,"maxProperties":1`.
   - "field a OR field b" -> top level `"oneOf":[{"required":["a"]},{"required":["b"]}]` (branches contain ONLY `required`).
@@ -130,15 +140,23 @@ Non-JSON stdout lines and stderr go to the job log. Exit 0 + result = success; o
 - `src/lib/audio-io.mjs`: `decodeAudio(file, {sampleRate=48000|null, channels=2|null, filter, start_s, duration_s, signal})`
   (trim source -> filter -> resample), `filterAudio(audio, chain, {signal, sampleRate, channels})`, `writeAudio(file, audio, {format:'wav'|'wav24'|'wav32f'|'flac'|'mp3', bitrate_k})`.
 - `src/lib/signal.mjs`: `db(x)`, `fromDb(d)`, `peak(audio)`, `rmsDb(ch, from, to)`, `mono(audio)`, `speechEnd(audio, {threshold_db=-40, tail_s=0.03})`,
-  `fitLength(audio, n)`, `mulberry32(seed)`.
+  `fitLength(audio, n)`, `mulberry32(seed)`, `onsetSeconds(audio, threshold_db=-30)`.
 - `src/lib/loudness.mjs`: `ebur128(file)`, `measureAudio(audio)`, `parseEbur128Summary(stderr)`, `kWeight(audio)`, `integratedLufs(audio)`,
   `windowLufs(kw, sr, from_s, to_s)`, `loudnessCurve(audio, {window_s, step_s})`.
-- `src/lib/timespec.mjs`: `parseTimespec(spec)`, `resolveTime(spec, timeline, what)`.
+- `src/lib/timespec.mjs`: `parseTimespec(spec)`, `resolveTime(spec, timeline, what)`, `withTempo(timeline, tempo)`,
+  `readTimelineFile(file, tempo)`. Times: seconds, `bar:<n>`/`beat:<n>` (fractional), `marker:<id>`, `clip:<id>[.end]`,
+  scene ids and cues, each with an offset in seconds or beats (`-1b`).
+- `src/lib/image-io.mjs`: `imageSize(file)`, `decodeImage(file)` -> `{width, height, data: RGBA bytes}`, `encodeImage(file, image)`,
+  `blankImage`, `cropImage`, `drawImage`, `parseHexColor`, `hexColor`. `cutout.mjs`: `borderColor`, `keyOut`, `snapAlpha`,
+  `findShapes`, `splitPieces`, `contentBox`. `motion.mjs`: `frameChange`, `frameStats`, `runsOf`, `medianOf`, `meanPeak`, `changeAt`.
+- `src/lib/flow.mjs`: `checkFlow(doc)` -> `{errors, steps, order}`, `fillIn(value, scope)` (the `${...}` grammar of flows).
+  `tool-search.mjs`: `searchTools(tools, query)`. `tool-scaffold.mjs`: `scaffoldTool({dir, name, lang, title})`.
 - `src/lib/speech.mjs`: `normalizeLines(lines)` -> `[{name, text}]` (line-001…, unique), `speechBounds(audio, {threshold_db})` -> `{seconds, speech_start_s, speech_end_s, speech_s}`.
 - `src/lib/presets.mjs`: `listPresets(kind, dirs)`, `loadPreset(kind, name, dirs)`, `deepMerge(base, over)`.
 - `src/lib/browser.mjs`: `launchBrowser(config, {args})`, `browserAvailable(config)`.
 - `src/registry/registry.mjs`: `loadRegistry({dirs?, config})` -> `{list(), get(name), info(name), invalid(), reload(), validate(name, input), validateResult(name, result),
-  contract(name), contractInfo(name), listContracts(), providersOf(name), resolveContract(name, input), validateContractResult(name, result)}`.
+  contract(name), contractInfo(name), listContracts(), providersOf(name), resolveContract(name, input), validateContractResult(name, result),
+  refresh(name), loose()}`. With `dirs` only those folders are read; without, the configured ones plus the workspace's and its projects'.
 - `src/runner/types.mjs`: JSDoc typedefs (Config, ToolManifest, ToolEntry, Job, JobOutput, JobInput, JobEvent, Ctx).
 - `src/runner/context.mjs` `makeContext(...)`; `protocol.mjs` `parseProtocolLine`, `writeRequestFile`, `interpolateCommand`, `commandEnv`.
 - `vendor/mucavex/src/*`: the Strudel renderer (engine.mjs `render`, encode.mjs `encode`, analyze.mjs `analyze`); import
@@ -158,23 +176,28 @@ Non-JSON stdout lines and stderr go to the job log. Exit 0 + result = success; o
 
 ## 7. Repo map (owner in brackets; O = orchestrator)
 ```
-bin/mx.mjs                       CLI: serve | healthcheck | tools | contracts | run | job | jobs | cancel | put | get | pin | skill  [P3c]
+bin/mx.mjs                       CLI: serve | healthcheck | tools | contracts | run | job | jobs | cancel | put | get | pin | skill  [P3c];
+                                 flow | flows | tool new | tool reload | gap | gaps [O]
 src/lib/*.mjs                    shared libs [O]; loudness [W0b], timespec [W0b], static/capture [P10], biquad [P4b],
                                  elevenlabs [P5b], freesound [O], speech [O], strudel-markers [P8], voices [P9], tool-docs [P3d], dsp/kit [P7a],
                                  http, prices, videogen, timeline-doc (the timeline format and edit operations) [O],
                                  timeline-engine (engine slots from tool schemas, the checker, compileRender) [O],
-                                 mix/{plan,clips,render} [P6a], mix/master [P6b], mix/dynamics [P14]
+                                 mix/{plan,clips,render} [P6a], mix/master [P6b], mix/dynamics [P14];
+                                 image-io, cutout, motion (pixels and frames), flow (the flow grammar), tool-search,
+                                 tool-scaffold [O]
 src/registry/                    manifest + contract schemas, Ajv, registry [O]
 contracts/<name>.json            provider contracts (voice.speak, voice.list, sfx.search, sfx.fetch, video.generate) [O]
 src/runner/                      types/context/protocol/node-host [O]; store, refs [W0b]; scheduler [P1a]; service [P1b];
                                  execute, kill [P2a]; command [P2b]; pins [P3a]; spend (ledger and budgets) [O];
                                  timelines (the shared, revisioned cut of a project; a project's is kept in
                                  projects/<id>/timeline.json and read back when edited) [O];
-                                 timeline-render (plan, render records, stages as jobs) [O]
+                                 timeline-render (plan, render records, stages as jobs) [O];
+                                 flows (a flow document run as jobs; records in <state>/flows) [O]
 src/server/                      router [W0b]; app, main [P13a]; routes/{index,health,capabilities,tools} [P13a];
                                  routes/jobs [P13b]; routes/files [P3b]; routes/pins [P3a]; routes/skill [P3d];
                                  routes/view [P10a]; routes/listen [O]; routes/contracts [O]; routes/spend [O];
-                                 routes/timelines + ui/{edit.html,edit.js,schema-form.js} (the editor page) [O]
+                                 routes/timelines + ui/{edit.html,edit.js,schema-form.js} (the editor page) [O];
+                                 routes/flows, routes/gaps (notes of what no tool did, <state>/gaps.jsonl) [O]
 tools/<name>/                    one folder per tool
 presets/{encode,mix,timeline,audio-process}/   named presets (JSON, may carry "description")
 prices/<provider>.json           price tables paid tools reserve from (overridden by MX_PRICES_DIRS) [O]

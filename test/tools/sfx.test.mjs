@@ -55,6 +55,7 @@ test('every generic sound renders, normalised and DC-free', needs('ffmpeg'), asy
       assert.ok(Number.isFinite(s.peak_db) && Math.abs(s.peak_db - -1) <= 0.06, `${s.name}: reported peak`);
       assert.ok(Number.isFinite(s.rms_db), `${s.name}: rms_db`);
       assert.ok(Number.isFinite(s.peak_at_s) && s.peak_at_s >= 0, `${s.name}: peak_at_s`);
+      assert.ok(s.onset_s !== null && s.onset_s >= 0 && s.onset_s <= s.peak_at_s, `${s.name}: onset_s`);
     }
   } finally {
     await rmTmp(ws);

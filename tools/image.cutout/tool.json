@@ -1,0 +1,219 @@
+{
+  "name": "image.cutout",
+  "version": "1.0.0",
+  "title": "Cut out",
+  "summary": "Make a flat background transparent and, when asked, split the picture into separate pieces.",
+  "description": "For art on a flat background: a green or blue screen, white paper, black, or any one colour. The background colour is given, or found as the colour most of the image border has. Background pixels become transparent; pixels within `edge_px` of them fade in softly and lose the background colour that was mixed into them; every other pixel is left exactly as it is, so a colour inside the figure that is near the key is not eaten. Two ways to tell the key from the picture: `chroma` (how far the key's strongest channel stands above the other two; right for green and blue screens) and `distance` (plain colour distance; right for white, black and other flat colours); `auto` picks chroma for a strongly coloured key. With `background: \"alpha\"` nothing is keyed and the image's own transparency is used, so an already transparent sheet can be split. `split` cuts the result into pieces (shapes that do not touch), in reading order by default, and writes one PNG per piece; small detached bits join the nearest piece. Nothing is resized or recoloured apart from the edge pixels. Outputs: cutout.png (or `name`), or one <name>.png per piece, and check.png when asked.",
+  "kind": "node",
+  "handler": "handler.mjs",
+  "deterministic": true,
+  "cache_default": "auto",
+  "resources": { "class": "encode", "slots": 1, "memory_mb": 2048 },
+  "timeout_s": 300,
+  "requires": { "binaries": ["ffmpeg"] },
+  "input_schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["image"],
+    "properties": {
+      "image": {
+        "type": "string",
+        "x-mx-ref": true,
+        "description": "The image: a workspace path, job:<id>/<output> or pin:<name>."
+      },
+      "background": {
+        "type": "string",
+        "default": "auto",
+        "description": "The background to remove: \"auto\" (the colour most of the image border has), a colour as \"#rrggbb\", or \"alpha\" (key nothing; use the image's own transparency)."
+      },
+      "method": {
+        "enum": ["auto", "chroma", "distance"],
+        "default": "auto",
+        "description": "How the key colour is told from the picture: chroma (the key's strongest channel against the other two), distance (plain colour distance), or auto (chroma when one channel of the key is at least 80 above both others)."
+      },
+      "tolerance": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 442,
+        "description": "How far from the key a pixel may be and still be background, in 8-bit colour levels. Omit for 100 (chroma) or 40 (distance)."
+      },
+      "softness": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 442,
+        "description": "The further range over which an edge pixel goes from transparent to opaque. Omit for 120 (chroma) or 60 (distance)."
+      },
+      "edge_px": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 32,
+        "default": 2,
+        "description": "Only pixels this close to the background may become partly transparent. 0 gives a hard edge."
+      },
+      "connected": {
+        "type": "boolean",
+        "default": false,
+        "description": "Remove only background that reaches the image border; a patch of the key colour enclosed by the figure stays."
+      },
+      "despill": {
+        "type": "boolean",
+        "default": true,
+        "description": "Take the background colour out of the partly transparent edge pixels."
+      },
+      "snap": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Round the alpha at its ends after keying. Omit to leave it as computed.",
+        "properties": {
+          "below": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Alpha at or below this becomes 0."
+          },
+          "above": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Alpha at or above this becomes 255."
+          }
+        }
+      },
+      "split": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Cut the result into separate pieces, one PNG each. Omit for one image.",
+        "properties": {
+          "names": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 256,
+            "description": "A file name (without .png) for each piece, in `order`. The job fails when fewer pieces are found; when more are found the largest are kept. Omit for piece-01, piece-02, ...",
+            "items": { "type": "string", "pattern": "^[\\w][\\w.-]{0,63}$", "description": "One piece's name." }
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 256,
+            "description": "Keep only this many pieces, the largest. Omit to keep every piece of at least min_px (or as many as `names`)."
+          },
+          "min_px": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 400,
+            "description": "A shape of fewer pixels is not a piece of its own."
+          },
+          "attach_min_px": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 16,
+            "description": "A shape smaller than min_px but at least this big joins the nearest piece; anything smaller is dropped."
+          },
+          "order": {
+            "enum": ["reading", "x", "y", "size"],
+            "default": "reading",
+            "description": "The order of the pieces: reading (rows top to bottom, left to right in a row), x (left to right), y (top to bottom) or size (largest first)."
+          },
+          "row_gap": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1,
+            "default": 0.2,
+            "description": "Reading order: pieces whose centres differ in height by more than this fraction of the image height are on different rows."
+          },
+          "canvas": {
+            "enum": ["trim", "common"],
+            "default": "trim",
+            "description": "trim: each piece is cropped to itself. common: every piece gets the same canvas size, centred sideways, and pieces of one row keep their height above the row's lowest pixel (frames of one figure stay on their ground line)."
+          }
+        }
+      },
+      "trim": {
+        "type": "boolean",
+        "default": true,
+        "description": "Without `split`: crop the image to what is left. false keeps the full frame."
+      },
+      "pad_px": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1024,
+        "default": 0,
+        "description": "Transparent margin kept around a trimmed image or around each piece."
+      },
+      "name": {
+        "type": "string",
+        "pattern": "^[\\w][\\w.-]{0,63}\\.png$",
+        "default": "cutout.png",
+        "description": "Output file name without `split`."
+      },
+      "check_sheet": {
+        "type": "boolean",
+        "default": false,
+        "description": "Also write check.png: every result on a dark and on a light ground, to look for halos and cut-off parts."
+      }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "required": ["width", "height", "background", "method", "background_pct", "pieces", "dropped", "warnings"],
+    "properties": {
+      "width": { "type": "integer", "description": "Width of the source image." },
+      "height": { "type": "integer", "description": "Height of the source image." },
+      "background": { "type": "string", "description": "The key colour used (#rrggbb), or \"alpha\"." },
+      "method": { "type": ["string", "null"], "description": "chroma or distance; null with background \"alpha\"." },
+      "background_pct": {
+        "type": "number",
+        "description": "Share of the image that is fully transparent after keying, in percent."
+      },
+      "pieces": {
+        "type": "array",
+        "description": "One row per output image.",
+        "items": {
+          "type": "object",
+          "required": ["name", "file", "x", "y", "width", "height", "pixels"],
+          "properties": {
+            "name": { "type": "string" },
+            "file": { "type": "string" },
+            "x": {
+              "type": "integer",
+              "description": "Left edge of the output in the source image (may be negative on a common canvas)."
+            },
+            "y": { "type": "integer", "description": "Top edge of the output in the source image." },
+            "width": { "type": "integer" },
+            "height": { "type": "integer" },
+            "pixels": { "type": "integer", "description": "Pixels of the piece that are more than half opaque." }
+          }
+        }
+      },
+      "dropped": {
+        "type": "integer",
+        "description": "Shapes that were left out (too small, or beyond the pieces asked for)."
+      },
+      "warnings": { "type": "array", "items": { "type": "string" } }
+    }
+  },
+  "examples": [
+    {
+      "title": "Key a figure off its background; the colour is read from the border",
+      "input": { "image": "art/figure.png" },
+      "run": false
+    },
+    {
+      "title": "A blue-screen sheet of four poses, cut into named sprites that share a ground line",
+      "input": {
+        "image": "art/poses.png",
+        "background": "#0000ff",
+        "split": { "names": ["idle", "run-1", "run-2", "jump"], "canvas": "common" },
+        "pad_px": 6,
+        "check_sheet": true
+      },
+      "run": false
+    },
+    {
+      "title": "Split an already transparent sheet, largest piece first",
+      "input": { "image": "art/props.png", "background": "alpha", "split": { "order": "size", "min_px": 1000 } },
+      "run": false
+    }
+  ]
+}

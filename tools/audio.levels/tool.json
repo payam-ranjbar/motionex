@@ -1,6 +1,6 @@
 {
   "name": "audio.levels",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "Levels by time window",
   "summary": "RMS, sample peak and ungated LUFS per time window of an audio or video file, using explicit windows, a fixed step, or a musical bar/beat grid.",
   "description": "Analysis only. Windows come from an explicit list, a step in seconds or a bar/beat grid. String times (scene ids, cues, bar:n, beat:n) resolve against a timeline JSON using the same grammar as timeline.layout. Silence is reported as null, never -Infinity.",
@@ -26,7 +26,25 @@
       "timeline": {
         "type": "string",
         "x-mx-ref": true,
-        "description": "Optional timeline JSON (timeline.layout output) used to resolve string times such as scene ids, cues, bar:n and beat:n."
+        "description": "Optional timeline JSON (a timeline.layout result or a timeline/1 document) used to resolve string times in `windows`. Times as strings: a scene id or \"scene#cue[.end]\" (a timeline.layout result), \"marker:<id>\" or \"clip:<id>[.end]\" (a timeline/1 document), \"bar:<n>\" or \"beat:<n>\" (0-based, may be fractional: bar:17.25), each with an optional offset in seconds (+0.5) or beats (-1b)."
+      },
+      "tempo": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bpm"],
+        "description": "A tempo for bar:, beat: and beat-offset times, given here instead of (or over) the `grid` of `timeline`. With it those times need no timeline file.",
+        "properties": {
+          "bpm": { "type": "number", "exclusiveMinimum": 0, "description": "Beats per minute." },
+          "beats_per_bar": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Beats in a bar. Omit for the timeline's value, or 4."
+          },
+          "offset_s": {
+            "type": "number",
+            "description": "Where bar 0 falls, in seconds. Omit for the timeline's value, or 0."
+          }
+        }
       },
       "windows": {
         "type": "array",

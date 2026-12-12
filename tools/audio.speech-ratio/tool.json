@@ -1,6 +1,6 @@
 {
   "name": "audio.speech-ratio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "Speech-to-background ratio",
   "summary": "How far a voice sits above its background inside the speech band (default 300-3400 Hz), per line or per given window, with the minimum and median ratio.",
   "description": "Both signals are downmixed to mono at 48 kHz and band-limited with one RBJ high-pass and one RBJ low-pass. 100 ms frames whose band-limited voice power is below -45 dBFS are dropped, then voice, background and their ratio are averaged over the same frames. Analysis only; it changes nothing.",
@@ -30,7 +30,25 @@
       "timeline": {
         "type": "string",
         "x-mx-ref": true,
-        "description": "Optional timeline JSON (timeline.layout output) used to resolve string times in windows."
+        "description": "Optional timeline JSON (a timeline.layout result or a timeline/1 document) used to resolve string times in `windows`. Times as strings: a scene id or \"scene#cue[.end]\" (a timeline.layout result), \"marker:<id>\" or \"clip:<id>[.end]\" (a timeline/1 document), \"bar:<n>\" or \"beat:<n>\" (0-based, may be fractional: bar:17.25), each with an optional offset in seconds (+0.5) or beats (-1b)."
+      },
+      "tempo": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bpm"],
+        "description": "A tempo for bar:, beat: and beat-offset times, given here instead of (or over) the `grid` of `timeline`. With it those times need no timeline file.",
+        "properties": {
+          "bpm": { "type": "number", "exclusiveMinimum": 0, "description": "Beats per minute." },
+          "beats_per_bar": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Beats in a bar. Omit for the timeline's value, or 4."
+          },
+          "offset_s": {
+            "type": "number",
+            "description": "Where bar 0 falls, in seconds. Omit for the timeline's value, or 0."
+          }
+        }
       },
       "windows": {
         "type": "array",

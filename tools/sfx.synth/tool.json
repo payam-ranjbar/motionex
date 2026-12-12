@@ -1,6 +1,6 @@
 {
   "name": "sfx.synth",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "SFX synthesis",
   "summary": "Synthesize sound effects from a recipe module: a workspace .mjs or the built-in generic recipes. Each sound is finished (trim, fades, normalise), written as a WAV and measured.",
   "description": "Runs a sound-effect recipe and renders each named sound with the shared DSP kit at 48 kHz stereo. A recipe is a workspace .mjs/.js file, or the built-in `generic` recipes. Recipe contract: `export const sounds = { name(kit, params) { /* return [Float32Array, Float32Array] at kit.SR (48000) */ } }` (a sound may be async); optionally `export const finish = { name: { peak_db: -3 } }` for per-sound finish overrides and `export const describe = { name: 'one line' }` for descriptions. `kit` is the DSP kit (osc, noise, filters, envelopes, crush, reverb, echo, pal, rng, ...). `params[name]` is passed through from the request. Every sound is finished with the `finish` options (DC block, head/tail trim, fades, peak normalise), written to `<name>.wav`, and measured. `sounds.json` holds the per-sound results.",
@@ -132,6 +132,7 @@
             "peak_db",
             "rms_db",
             "peak_at_s",
+            "onset_s",
             "momentary_max_lufs",
             "integrated_lufs"
           ],
@@ -159,6 +160,10 @@
             "peak_at_s": {
               "type": "number",
               "description": "Time of the sample peak in seconds from the start."
+            },
+            "onset_s": {
+              "type": ["number", "null"],
+              "description": "Where the sound becomes audible: seconds of the first sample at or above -30 dBFS after finishing, or null when none reaches it. Give it to audio.mix as a clip's `onset_s` with `land_at` to put that moment on a time."
             },
             "momentary_max_lufs": {
               "type": ["number", "null"],

@@ -33,12 +33,23 @@ Commands:
   serve                                   start the motionex HTTP service
   healthcheck                             exit 0 when the service is ready (GET /readyz)
   tools [name] [--json]                   list tools, or show the full JSON of one tool
+  tools --find "<words>"                  the tools that match what you want to do, best first
+  tools --loose                           scripts in the workspace's tools folders that are not tools
+  gap "<what was needed>" [--tried T] [--wrote FILE] [--project P] [--by WHO]
+                                          leave a note that no tool did this
+  gaps [--limit N] [--json]               read the notes, newest first
   contracts [name] [--json]               list contracts (voice.speak...) and their providers, or show one
   run <tool> <input.json|-> [options]     create a job (input from a file or stdin)
   job <id> [--wait[=s]] [--json]          show one job
   jobs [--status S] [--tool T] [--limit N] [--json]
                                           list jobs
   cancel <id>                             cancel a job
+  flow run <flow.json|-> [--wait[=s]] [--var K=V]... [--json]
+                                          run several jobs from one file; a step may use what an earlier one made
+  flow check <flow.json|->                check a flow without running it
+  flow <id> [--wait[=s]] [--json]         show one flow: its steps and their jobs
+  flow cancel <id>                        stop a running flow
+  flows [--limit N] [--json]              list recent flows
   events <id> [--follow] [--after N] [--json]
                                           print a job's events (--follow long-polls until terminal)
   put <local-file> <workspace-path>       upload a file into the workspace
@@ -49,6 +60,10 @@ Commands:
   skill install <dir>                     install the agent skill into <dir>/motionex
   workspace init <folder> [--name N] [--engine URL] [--add] [--dry] [--no-git]
                                           offline: create a workspace from the template (skill/workspace/SKILL.md)
+  tool new <name> [--in DIR] [--lang node|python] [--title T]
+                                          offline: start a tool of your own in DIR (default ./tools, the
+                                          workspace's own tools folder); the engine picks it up from there
+  tool reload                             have the service read every tool folder again
   validate-tools [dir...]                 offline: validate tool manifests in the given folders
   help                                    this text
 
@@ -155,7 +170,7 @@ async function authHeader() {
 /**
  * Parse "--flag", "--flag=value" and "--flag value" style options.
  * @param {string[]} argv
- * @param {Record<string, 'flag'|'value'|'optional'>} spec
+ * @param {Record<string, 'flag'|'value'|'optional'|'list'>} spec  list: may be given several times
  * @returns {{_: string[], [k: string]: any}}
  */
 function parseArgs(argv, spec) {
@@ -177,6 +192,10 @@ function parseArgs(argv, spec) {
     if (kind === 'flag') {
       if (eq >= 0) throw new UsageError(`--${name} takes no value`);
       out[name] = true;
+    } else if (kind === 'list') {
+      const value = eq >= 0 ? arg.slice(eq + 1) : argv[++i];
+      if (value === undefined) throw new UsageError(`--${name} needs a value`);
+      (out[name] ??= []).push(value);
     } else if (kind === 'value') {
       if (eq >= 0) {
         out[name] = arg.slice(eq + 1);
@@ -400,8 +419,22 @@ async function cmdHealthcheck() {
 }
 
 async function cmdTools(args) {
-  const a = parseArgs(args, { json: 'flag' });
+  const a = parseArgs(args, { json: 'flag', find: 'value', loose: 'flag' });
   if (a._.length > 1) throw new UsageError('tools takes at most one tool name');
+  if (a.find !== undefined) {
+    const found = await apiJson('GET', `/v1/tools?q=${encodeURIComponent(a.find)}`);
+    if (a.json) out(JSON.stringify(found));
+    else if (!found.tools.length)
+      out('no tool matches; `mx gap "<what was needed>"` leaves a note, `mx tool new` starts one');
+    else for (const t of found.tools) out(`${t.name}  ${t.summary ?? ''}  [${t.matched.join(' ')}]`);
+    return EXIT.ok;
+  }
+  if (a.loose) {
+    const listed = await apiJson('GET', '/v1/tools?brief=1&loose=1');
+    if (a.json) out(JSON.stringify(listed.loose ?? []));
+    else for (const f of listed.loose ?? []) out(f);
+    return EXIT.ok;
+  }
   const name = a._[0];
   const data = await apiJson('GET', name ? `/v1/tools/${encodeURIComponent(name)}` : '/v1/tools');
   if (name) {
@@ -712,6 +745,134 @@ async function cmdValidateTools(args) {
   return invalid.length ? EXIT.failed : EXIT.ok;
 }
 
+/** One line per step of a flow record. */
+function printFlow(rec) {
+  out(`${rec.id}  ${rec.status}${rec.name ? `  ${rec.name}` : ''}`);
+  for (const s of rec.steps ?? []) {
+    const n = s.count > 1 ? ` ${s.done}/${s.count}` : '';
+    const extra = s.error ? `  ${s.error}` : s.cached ? '  (cached)' : '';
+    out(`  ${s.status.padEnd(9)} ${s.id.padEnd(16)} ${s.tool}${n}${extra}`);
+    for (const j of s.jobs ?? []) out(`            ${j}`);
+  }
+  if (rec.error) err(`error: ${rec.error}`);
+}
+
+/** `mx gap "<need>"`: leave a note that no tool did this. `mx gaps`: read the notes. */
+async function cmdGap(args, { list = false } = {}) {
+  const a = parseArgs(args, {
+    tried: 'value',
+    wrote: 'value',
+    project: 'value',
+    by: 'value',
+    limit: 'value',
+    json: 'flag',
+  });
+  if (list) {
+    const data = await apiJson('GET', `/v1/gaps${a.limit ? `?limit=${encodeURIComponent(a.limit)}` : ''}`);
+    if (a.json) out(JSON.stringify(data, null, 2));
+    else {
+      for (const g of data.gaps) {
+        const extra = [g.project && `project ${g.project}`, g.wrote && `wrote ${g.wrote}`, g.by]
+          .filter(Boolean)
+          .join(', ');
+        out(`${g.at.slice(0, 10)}  ${g.need}${extra ? `  (${extra})` : ''}`);
+      }
+    }
+    return EXIT.ok;
+  }
+  if (a._.length !== 1)
+    throw new UsageError('gap needs: gap "<what was needed>" [--tried T] [--wrote FILE] [--project P] [--by WHO]');
+  const note = { need: a._[0] };
+  for (const k of ['tried', 'wrote', 'project', 'by']) if (a[k] !== undefined) note[k] = a[k];
+  const saved = await apiJson('POST', '/v1/gaps', jsonBody(note));
+  out(`noted: ${saved.need}`);
+  return EXIT.ok;
+}
+
+/** Request options for a JSON body. */
+const jsonBody = (value) => ({ body: JSON.stringify(value), headers: { 'content-type': 'application/json' } });
+
+/** `mx flow run|check|cancel|<id>` and `mx flows`. */
+async function cmdFlow(args, { list = false } = {}) {
+  const a = parseArgs(args, { wait: 'optional', var: 'list', json: 'flag', limit: 'value' });
+  const done = (rec) => {
+    if (a.json) out(JSON.stringify(rec, null, 2));
+    else printFlow(rec);
+    return rec.status === 'succeeded' ? EXIT.ok : rec.status === 'running' ? EXIT.pending : EXIT.failed;
+  };
+  const waitS = secondsOf(a.wait) ?? 0;
+  /** Poll until the flow has ended or the wait is used up. */
+  const follow = async (rec) => {
+    const until = Date.now() + waitS * 1000;
+    let cur = rec;
+    while (cur.status === 'running' && Date.now() < until) {
+      const left = Math.max(1, Math.min(300, Math.ceil((until - Date.now()) / 1000)));
+      cur = await apiJson('GET', `/v1/flows/${cur.id}?wait=${left}`);
+    }
+    return cur;
+  };
+  if (list) {
+    const data = await apiJson('GET', `/v1/flows${a.limit ? `?limit=${encodeURIComponent(a.limit)}` : ''}`);
+    if (a.json) out(JSON.stringify(data, null, 2));
+    else for (const f of data.flows) out(`${f.id}  ${f.status.padEnd(11)} ${f.created_at}  ${f.name ?? ''}`);
+    return EXIT.ok;
+  }
+  const [verb, target] = a._;
+  if ((verb === 'run' || verb === 'check') && a._.length === 2) {
+    const doc = await readInputObject(target);
+    for (const pair of a.var ?? []) {
+      const eq = pair.indexOf('=');
+      if (eq < 1) throw new UsageError(`--var needs NAME=VALUE, got "${pair}"`);
+      let value = pair.slice(eq + 1);
+      try {
+        value = JSON.parse(value);
+      } catch {
+        // not JSON: keep it as text
+      }
+      doc.vars = { ...(doc.vars ?? {}), [pair.slice(0, eq)]: value };
+    }
+    if (verb === 'check') {
+      const r = await apiJson('POST', '/v1/flows/check', jsonBody(doc));
+      if (a.json) out(JSON.stringify(r, null, 2));
+      else if (r.ok)
+        for (const s of r.steps)
+          out(`${s.id.padEnd(16)} ${s.tool}${s.after.length ? `  after ${s.after.join(', ')}` : ''}`);
+      else for (const e of r.errors) err(`${e.field}: ${e.message}`);
+      return r.ok ? EXIT.ok : EXIT.failed;
+    }
+    return done(await follow(await apiJson('POST', '/v1/flows', jsonBody(doc))));
+  }
+  if (verb === 'cancel' && a._.length === 2) return done(await apiJson('POST', `/v1/flows/${target}/cancel`));
+  if (a._.length === 1) return done(await follow(await apiJson('GET', `/v1/flows/${verb}`)));
+  throw new UsageError('flow needs: flow run <flow.json|->, flow check <flow.json|->, flow <id>, or flow cancel <id>');
+}
+
+/** `mx tool new <name>`: offline; writes a working tool folder. `mx tool reload`: the service re-reads its tools. */
+async function cmdTool(args) {
+  const a = parseArgs(args, { in: 'value', lang: 'value', title: 'value' });
+  if (a._[0] === 'reload' && a._.length === 1) {
+    const data = await apiJson('POST', '/v1/tools/reload');
+    out(`loaded ${data?.loaded ?? '?'} tools`);
+    for (const bad of data?.invalid ?? []) err(`INVALID ${bad.dir}: ${bad.errors.join('; ')}`);
+    return (data?.invalid ?? []).length ? EXIT.failed : EXIT.ok;
+  }
+  if (a._[0] !== 'new' || a._.length !== 2) {
+    throw new UsageError('tool needs: tool new <name> [--in DIR] [--lang node|python] [--title T], or: tool reload');
+  }
+  const { scaffoldTool } = await import('../src/lib/tool-scaffold.mjs');
+  let done;
+  try {
+    done = await scaffoldTool({ dir: path.resolve(a.in ?? 'tools'), name: a._[1], lang: a.lang, title: a.title });
+  } catch (e) {
+    if (e?.code) throw new UsageError(e.message);
+    throw e;
+  }
+  for (const f of done.files) out(`wrote ${path.join(done.dir, f)}`);
+  out('next: edit tool.json (what it takes and returns) and the code, then run it like any tool');
+  out(`check: mx validate-tools ${path.dirname(done.dir)}`);
+  return EXIT.ok;
+}
+
 /** `mx workspace init <folder>`: offline; copies the workspace template and starts a git repository. */
 async function cmdWorkspace(args) {
   const a = parseArgs(args, { name: 'value', engine: 'value', add: 'flag', dry: 'flag', 'no-git': 'flag' });
@@ -800,6 +961,16 @@ export async function main(argv) {
       return cmdPin(rest);
     case 'workspace':
       return cmdWorkspace(rest);
+    case 'tool':
+      return cmdTool(rest);
+    case 'flow':
+      return cmdFlow(rest);
+    case 'flows':
+      return cmdFlow(rest, { list: true });
+    case 'gap':
+      return cmdGap(rest);
+    case 'gaps':
+      return cmdGap(rest, { list: true });
     case 'unpin':
       return cmdUnpin(rest);
     case 'pins':

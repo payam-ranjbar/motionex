@@ -1,6 +1,6 @@
 {
   "name": "image.contact-sheet",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "title": "Contact sheet",
   "summary": "Lay images out in a grid so a set of stills can be reviewed at a glance.",
   "description": "Fits each image inside a cell of a fixed width and the first image's height (an image of another shape is shrunk to fit and centred), and lays the cells out with ffmpeg's xstack. Optional labels are drawn with drawtext when that filter is available. A single image is returned as one cell.",
@@ -21,7 +21,7 @@
         "type": "array",
         "minItems": 1,
         "maxItems": 64,
-        "description": "Images to put on the sheet, in reading order. Workspace paths, job:<id>/<output> or pin:<name>.",
+        "description": "Images to put on the sheet, in reading order. Workspace paths, job:<id>/<output> or pin:<name>. As in any list of files, one item may be a set: job:<id> (every output of a job), job:<id>/*.png, or a workspace pattern such as shots/*.png; a set is put in natural order (s2 before s10).",
         "items": {
           "type": "string",
           "x-mx-ref": true,

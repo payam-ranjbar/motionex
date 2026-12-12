@@ -75,3 +75,15 @@ export function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/** Where a sound becomes audible: seconds of the first frame (any channel) at or above `threshold_db` dBFS, or null
+ * when no frame reaches it. The same measure audio.process reports as `onset_s`.
+ * @param {{sampleRate: number, channels: Float32Array[]}} audio @param {number} [threshold_db] @returns {number|null} */
+export function onsetSeconds(audio, threshold_db = -30) {
+  const thr = fromDb(threshold_db);
+  const len = audio.channels[0]?.length ?? 0;
+  for (let i = 0; i < len; i++) {
+    for (const ch of audio.channels) if (Math.abs(ch[i]) >= thr) return i / audio.sampleRate;
+  }
+  return null;
+}

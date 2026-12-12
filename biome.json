@@ -47,5 +47,22 @@
         "noEmptyBlockStatements": "off"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "src/lib/flow.mjs",
+        "src/lib/tool-scaffold.mjs",
+        "test/unit/flow.test.mjs",
+        "test/integration/flows-routes.test.mjs"
+      ],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noTemplateCurlyInString": "off"
+          }
+        }
+      }
+    }
+  ]
 }

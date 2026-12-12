@@ -11,6 +11,8 @@ Base URL: `MX=${MX_URL:-http://127.0.0.1:8095}`. JSON in and out. Errors are RFC
 | `GET /v1` | name, version, links |
 | `GET /v1/capabilities` | ffmpeg version, browser, python, **voices**, **presets** per kind, limits, offline flag |
 | `GET /v1/tools?brief=1` | every tool: name, title, summary, available, unavailable_reason |
+| `GET /v1/tools?q=<words>` | the tools that match what you want to do, best first, with the words matched (`mx tools --find`) |
+| `GET /v1/tools?brief=1&loose=1` | also `loose`: scripts in the workspace's tools folders that are not tools |
 | `GET /v1/tools/{name}` | one tool: `input_schema` (with descriptions and defaults), `output_schema`, `examples`, `preset_names`, `implements` |
 | `GET /v1/contracts?brief=1` | every contract (one capability, several providers: `voice.speak`, `voice.list`) with its providers and whether each can run here |
 | `GET /v1/contracts/{name}` | one contract: the shared `input_schema` and `output_schema`, examples, providers |
@@ -58,6 +60,68 @@ Every file input takes one of:
 - `job:<id>/<output>`: an output of a succeeded job. Outputs can be nested, for example `job:<id>/stems/dialogue.wav`.
 - `pin:<name>`, or `pin:<name>#<output>` for a pin of a whole job.
 - `GET /v1/refs/resolve?ref=...` returns `{kind, path, sha256, bytes}`.
+
+**Sets.** Where a tool takes a *list* of files (`image.contact-sheet` `images`, any list whose items are refs), an
+item may also name several files at once; it is replaced by its members, in natural order (`f2` before `f10`):
+- a workspace glob: `projects/a/stills/*.png`, `renders/**/frame-*.png` (`*` and `?` stay inside a folder, `**`
+  crosses folders);
+- `job:<id>`: every output of the job, or `job:<id>/<glob>`: `job:<id>/frame-*.png`;
+- `pin:<name>` of a whole job, or `pin:<name>#<glob>`.
+
+A set that matches nothing is an error. The job records the expanded list, so what it used is exact.
+
+## Times
+Where a tool takes a time it takes seconds, or a string resolved against a `timeline` file and/or a `tempo` input
+(`{bpm, beats_per_bar?, offset_s?}`; with a tempo no timeline file is needed):
+- `bar:<n>`, `beat:<n>`: counted from 0, may be fractional (`bar:17.25`);
+- `marker:<id>`, `clip:<id>`, `clip:<id>.end`: of a shared timeline (`timeline/1`);
+- a scene id, `scene#<cue>`, `scene#<cue>.end`: of a `timeline.layout` result;
+- each with an offset in seconds (`bar:8+0.25`, `marker:drop-0.1s`) or in beats (`bar:8-1b`).
+
+`audio.mix`, `audio.levels`, `audio.speech-ratio`, `media.motion` and `timeline.layout` take them; a page gets the
+same with `Motion.time("bar:8")` (`picture.md`).
+
+## Flows (several jobs in one file)
+A flow is a list of steps. A step is a job; its input may use what an earlier step made, so a chain needs no script
+that submits, waits and copies ids. Steps start as soon as the steps they use are done, and independent steps run
+side by side. Deterministic steps come from the cache, so running a flow again only redoes what changed.
+```json
+{"name": "teaser", "project": "film-a", "vars": {"bpm": 120, "shots": [0.5, 2, 4]},
+ "steps": [
+  {"id": "song",  "tool": "music.render", "input": {"song": "song.strudel"}},
+  {"id": "stills", "tool": "picture.stills", "each": "${vars.shots}",
+                   "input": {"page": "scene.html", "times": ["${item}"]}},
+  {"id": "sheet", "tool": "image.contact-sheet", "input": {"images": "${stills.jobs}"}},
+  {"id": "mix",   "tool": "audio.mix", "input": {"tempo": {"bpm": "${vars.bpm}"},
+                   "tracks": [{"name": "music", "clips": [{"src": "${song/music.wav}", "at": 0}]}]}}]}
+```
+| In a string of `input` or `each` | Becomes |
+|---|---|
+| `${vars.<path>}` | a value of the flow's `vars` |
+| `${<step>/<output>}` | `job:<id>/<output>`: one output file of that step |
+| `${<step>}` | `job:<id>`: the step's job (all its outputs, where a list of files is taken) |
+| `${<step>.result.<path>}` | a value of the step's result (`${song.result.duration_s}`, `${probe.result.streams.0.width}`) |
+| `${<step>.jobs}`, `${<step>.results}` | lists, one entry per job of the step (an `each` step has several) |
+| `${item}`, `${item.<path>}`, `${index}` | in a step with `each`: the current item and its position from 0 |
+
+A string that is exactly one `${…}` becomes the value itself (a number stays a number, a list a list); inside a
+longer string it is written into the text. A step also takes `after: [ids]` (wait without using), `cache`, `label`
+and `timeout_s`. `on_error: "continue"` on the flow lets steps that do not use the failed one finish; the default
+stops the flow.
+
+| Call | Purpose |
+|---|---|
+| `POST /v1/flows?wait=300` | start a flow (the body is the document); 200 when it has ended, else 202 |
+| `POST /v1/flows/check` | check it without running: errors, and what each step waits for |
+| `GET /v1/flows/{id}?wait=300` | the record: `status`, and per step `status`, `jobs`, `count`, `done`, `cached`, `error` |
+| `GET /v1/flows` | recent flows |
+| `POST /v1/flows/{id}/cancel` | stop it; its running jobs are canceled |
+
+Every step is an ordinary job (`GET /v1/jobs/{id}`), tagged with the flow's `project` and a note naming the flow.
+
+## Gaps (what no tool did)
+`POST /v1/gaps` with `{need, tried?, wrote?, project?, by?}` leaves a note that something was missing;
+`GET /v1/gaps` reads them, newest first. Leave one whenever you write a helper because no tool fitted.
 
 Small workspace inputs (5 MB or less) are snapshotted into `.mx/blobs/` when a job is submitted, so you can always see exactly what a job used.
 
@@ -112,6 +176,11 @@ mx job <id> [--wait] [--json]    mx jobs [--tool T] [--status S]    mx events <i
 mx put <local> <workspace-path>  mx get <path|job:..|pin:..> <local>
 mx pin <name> <ref> [--note N]   mx unpin <name>   mx pins [name] [--history]
 mx skill install <dir>           mx validate-tools <dir>
+mx tools --find "<words>"        mx tools --loose
+mx tool new <name> [--in DIR] [--lang node|python]             mx tool reload
+mx flow run <flow.json|-> [--wait[=s]] [--var K=V]...           mx flow check <flow.json>
+mx flow <id> [--wait]            mx flow cancel <id>            mx flows
+mx gap "<what was needed>" [--tried T] [--wrote FILE] [--project P]   mx gaps
 ```
 - The input file holds only the tool INPUT, not the `{tool, input}` envelope.
 - Exit codes: 0 succeeded, 1 failed, 2 canceled, 3 still running, 64 usage error, 69 service unreachable.

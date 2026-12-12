@@ -10,7 +10,7 @@ A declarative track/bus mixer that sums clips sample-accurately to an EXACT leng
    {"name": "sfx", "clips": [{"src": "job:<sfx-id>/thump.wav", "at": "reveal+0.5", "gain_db": -6}]}],
  "output": {"stems": true, "preview_mp3": true}}
 ```
-- **`at`** is seconds, or a time spec from a timeline: `"scene"`, `"scene+1.5"`, `"scene#2"` (when cue 2 starts), `"scene#2.end-0.1"`, `"bar:8"`, `"beat:3"`. `dialogue-clips.json` from `timeline.layout` is a ready-made clip list.
+- **`at`** is seconds, or a time spec: `"scene"`, `"scene+1.5"`, `"scene#2"` (when cue 2 starts), `"scene#2.end-0.1"` from a `timeline.layout` result; `"marker:drop"`, `"clip:c3.end"` from a shared timeline; `"bar:8"`, `"beat:3"`, `"bar:17.25"`, `"bar:8-1b"` (one beat before bar 8) on a tempo. The tempo comes from the timeline's grid or from `"tempo": {"bpm": 128}` in the mix itself, so a mix on the beat needs no timeline file and no arithmetic. `dialogue-clips.json` from `timeline.layout` is a ready-made clip list.
 - **The default is neutral**: a plain float sum, no ducking, no normalising, no limiter, 32-bit float output. Nothing happens unless you ask for it.
 - **Options you can ask for**:
   - per clip: `gain_db`, `pan`, fades, `offset_s`/`duration_s`, `fx` (any ffmpeg chain);
@@ -68,8 +68,8 @@ Two contracts with library providers (today `freesound`, which needs the `freeso
   nothing says so in `warnings`. `fewer_words: true` searches again with the last word dropped each time and reports
   the query that worked in `query_used`; use that query for further pages.
 - **Place by the measurements**: a hit's onset on its cut; a texture or an ambience from its loudest stretch.
-- **To put a sound on a moment**, give the clip `land_at` (the moment) and `onset_s` (as `sfx.fetch` or
-  `audio.process` reports it) instead of `at`; the mixer starts the clip early by the lead-in. `duration_s` then counts
+- **To put a sound on a moment**, give the clip `land_at` (the moment) and `onset_s` (as `sfx.fetch`,
+  `sfx.synth` or `audio.process` reports it) instead of `at`; the mixer starts the clip early by the lead-in. `duration_s` then counts
   from the moment the sound is heard. Read the warnings: a landing too close to 0 trims the lead-in.
 - **Tame ambience beds before levelling them.** Recordings of fire, rain or crowds carry pops and peaks; levelling
   them by loudness can make those peaks jump out. A gentle compressor and a limiter in the clip's `fx` first help.

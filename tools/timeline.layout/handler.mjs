@@ -60,11 +60,12 @@ function lengthSpec(scene, grid, beatsPerBar) {
   if (ts.kind !== 'bar' && ts.kind !== 'beat') {
     throw new ToolError(
       'invalid-input',
-      `scene "${scene.id}": until must be seconds, "bar:<n>[+-s]" or "beat:<n>[+-s]", got "${spec}"`,
+      `scene "${scene.id}": until must be seconds, "bar:<n>[+-off]" or "beat:<n>[+-off]", got "${spec}"`,
     );
   }
   if (!grid) throw new ToolError('invalid-input', `scene "${scene.id}": until "${spec}" needs a grid {bpm, ...}`);
-  return { field, label, beat: ts.kind === 'bar' ? ts.n * beatsPerBar : ts.n, offset: ts.offset };
+  const beat = (ts.kind === 'bar' ? ts.n * beatsPerBar : ts.n) + (ts.offset_beats ?? 0);
+  return { field, label, beat, offset: ts.offset };
 }
 
 /**

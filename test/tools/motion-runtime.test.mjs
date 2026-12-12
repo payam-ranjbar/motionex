@@ -174,6 +174,82 @@ test('runtime: pulse is 0 when the timeline has no bpm', needs('chromium'), asyn
   }
 });
 
+test('runtime: Motion.time, beatAt and barAt follow the timeline tempo', needs('chromium'), async () => {
+  const pageFor = (timeline) => `<!doctype html><html><head>
+    <script src="/gsap.min.js"></script>
+    <script>window.TIMELINE = ${JSON.stringify(timeline)};</script>
+    <script src="/runtime.js"></script>
+    </head><body>
+    <div id="stage" style="width:100px;height:100px"><section data-scene="a"></section></div>
+    <script>Motion.scene('a', () => {});</script>
+    </body></html>`;
+  const scenes = [{ id: 'a', start: 1.5, dur: 1, cues: [] }];
+  const one = await open('runtime-time', pageFor({ total: 4, bpm: 120, scenes }));
+  try {
+    await one.page.waitForFunction(() => window.__motion?.ready === true);
+    const got = await one.page.evaluate(() => {
+      const M = window.Motion;
+      const bad = (fn) => {
+        try {
+          fn();
+          return null;
+        } catch (e) {
+          return e.message;
+        }
+      };
+      return {
+        values: ['bar:2', 'beat:3', 'bar:1.5', 'bar:2-1b', 'beat:4+0.25', 'bar:1-0.1s', 'a', 7].map((x) => M.time(x)),
+        beatAt: M.beatAt(1.25),
+        barAt: M.barAt(3),
+        beatsPerBar: M.beatsPerBar,
+        junk: bad(() => M.time('nope')),
+      };
+    });
+    assert.deepEqual(got.values, [4, 1.5, 3, 3.5, 2.25, 1.9, 1.5, 7]);
+    assert.equal(got.beatAt, 2.5);
+    assert.equal(got.barAt, 1.5);
+    assert.equal(got.beatsPerBar, 4);
+    assert.match(got.junk, /is not a time/);
+  } finally {
+    await one.browser.close();
+  }
+  // the grid form (as timeline.layout writes it), with an offset and three beats in a bar; and no tempo at all
+  const two = await open(
+    'runtime-time-grid',
+    pageFor({ total: 4, grid: { bpm: 60, beats_per_bar: 3, offset_s: 0.5 }, scenes }),
+  );
+  try {
+    await two.page.waitForFunction(() => window.__motion?.ready === true);
+    assert.deepEqual(
+      await two.page.evaluate(() => [
+        Motion.time('bar:1'),
+        Motion.time('beat:2'),
+        Motion.beatAt(2.5),
+        Motion.pulse(0.5),
+      ]),
+      [3.5, 2.5, 2, 1],
+    );
+  } finally {
+    await two.browser.close();
+  }
+  const none = await open('runtime-time-none', pageFor({ total: 4, scenes }));
+  try {
+    await none.page.waitForFunction(() => window.__motion?.ready === true);
+    assert.deepEqual(
+      await none.page.evaluate(() => {
+        try {
+          Motion.time('bar:1');
+        } catch (e) {
+          return [e.message, Motion.beatAt(1), Motion.time(2)];
+        }
+      }),
+      ['Motion.time: "bar:1" needs a tempo (TIMELINE.bpm or TIMELINE.grid)', null, 2],
+    );
+  } finally {
+    await none.browser.close();
+  }
+});
+
 test('runtime: Motion.random(seed) is deterministic', needs('chromium'), async () => {
   const { browser, page } = await open(
     'runtime-random',

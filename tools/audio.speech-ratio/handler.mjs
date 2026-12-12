@@ -6,7 +6,7 @@ import { decodeAudio } from '../../src/lib/audio-io.mjs';
 import { biquad, rbjCoeffs } from '../../src/lib/biquad.mjs';
 import { ToolError } from '../../src/lib/errors.mjs';
 import { fitLength } from '../../src/lib/signal.mjs';
-import { resolveTime } from '../../src/lib/timespec.mjs';
+import { resolveTime, withTempo } from '../../src/lib/timespec.mjs';
 import { framesOf } from '../../src/lib/wav.mjs';
 
 const SAMPLE_RATE = 48000;
@@ -99,7 +99,7 @@ export default async function run(input, ctx) {
   ctx.progress(0.6, 'framing');
   const voicePower = framePowers(voiceBand);
   const backgroundPower = framePowers(backgroundBand);
-  const timeline = await readTimeline(input.timeline);
+  const timeline = withTempo(await readTimeline(input.timeline), input.tempo);
 
   /** @type {{name: string, from: number, to: number}[]} */
   let windows;

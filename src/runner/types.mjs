@@ -11,6 +11,7 @@ export {};
  * @property {string} stateDir        absolute, default <workspace>/.mx
  * @property {string} scratchDir      absolute
  * @property {{path: string, origin: 'builtin'|'extension'}[]} toolsDirs
+ * @property {string|null} workspaceToolsDir   the workspace's own tools folder (also names the folder scanned in each project), or null
  * @property {string[]} contractsDirs   folders of contract files (<name>.json); extension tool dirs add <dir>/contracts
  * @property {string[]} presetsDirs
  * @property {string[]} voicesDirs
@@ -73,7 +74,7 @@ export {};
  * @typedef {object} ToolEntry  (registry internal)
  * @property {string} name
  * @property {string} dir            absolute tool folder
- * @property {'builtin'|'extension'} origin
+ * @property {'builtin'|'extension'|'workspace'|'project'} origin
  * @property {ToolManifest} manifest
  * @property {string} toolHash       sha256 of the tool folder
  * @property {boolean} available
@@ -84,7 +85,7 @@ export {};
  * @typedef {object} ToolInfo  (GET /v1/tools) = manifest minus handler/command, plus:
  * @property {boolean} available
  * @property {string|null} unavailable_reason
- * @property {'builtin'|'extension'} origin
+ * @property {'builtin'|'extension'|'workspace'|'project'} origin
  */
 
 /**
